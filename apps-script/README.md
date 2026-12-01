@@ -7,6 +7,8 @@ dos cosas:
   conteos, revisar productos y vincular la tablet.
 - **Aplicación web** que llama la tablet: recibe ventas, pagos, gastos y
   cortes, y le regresa los productos, precios y existencias.
+- **Reporte del corte por correo** a la cuenta dueña de la hoja, en cuanto
+  llegan el corte y todas sus ventas.
 
 | Archivo | Qué es |
 |---|---|
@@ -35,7 +37,8 @@ dos cosas:
    **Casa Belén → Preparar hoja**.
    - Google pide autorizar: elige la cuenta → «Configuración avanzada» → «Ir a
      … (no seguro)» → Permitir. Es tu propio script; Google avisa porque no lo
-     revisó.
+     revisó. Entre los permisos está **enviar correo como tú**: es para el
+     reporte del corte, que solo se manda a la cuenta dueña de la hoja.
    - Pregunta si es la hoja de PRUEBAS: **No** para la hoja real, **Sí** para
      la de QA. No se puede cambiar después.
    - Crea las pestañas y carga los 206 productos y sus existencias en 0.
@@ -73,6 +76,7 @@ dos cosas:
 | Dejar de vender algo | Productos → **Activo = No**. No borres renglones: las ventas pasadas los usan. |
 | Ver si algo tiene errores | Casa Belén → Revisar productos |
 | Ver qué falta reabastecer | Existencias → columna **Mínimo**; «Estado» dice «Reabastecer» al llegar a ese número |
+| Volver a mandar el reporte por correo | En la tablet: «Último corte» → **Reenviar**. En la hoja: **Casa Belén → Enviar reporte del último corte** |
 
 **Regla de conteo.** Un conteo compara lo que contaste contra lo que dice la
 hoja en ese momento. Si la tablet tiene una venta sin subir, esa venta se
@@ -104,12 +108,37 @@ Las pestañas **Movimientos, Ventas, Detalle de ventas, Pagos, Gastos y
 Cortes** las llena la tablet: están protegidas con advertencia porque
 corregirlas a mano descuadra las existencias y el corte.
 
+## Reporte del corte por correo
+
+Cuando la tablet sube un corte, la hoja espera a tener **todas sus ventas**
+(si la tablet tenía muchas pendientes, pueden llegar en varias vueltas) y
+manda el reporte a la **cuenta dueña de la hoja**, desde esa misma cuenta.
+
+- **Asunto:** «Corte 27 nov – 1 dic · $1,292 · Diferencia $0» (la hoja de
+  pruebas agrega «[PRUEBAS]»).
+- **Al inicio, las alertas:** faltante o sobrante en el corte, precios
+  capturados fuera de rango y productos por reabastecer (los que tienen
+  **Mínimo** y ya llegaron a él).
+- **Después:** ventas y total por forma de pago, los 10 productos más
+  vendidos, gastos, el corte con su diferencia, lo que hay que reabastecer y
+  un botón para abrir la hoja.
+
+La pestaña **Cortes** dice en «Reporte enviado» cuándo salió; «Pendiente» si
+faltan ventas por llegar, o «No se envió: …» si el correo falló (no reintenta
+solo: se manda desde la tablet con **Enviar reporte**). Los cortes de antes de
+esta versión no se mandan solos. Google permite unos 100 correos al día con
+una cuenta normal de Gmail; el reporte usa uno por corte.
 ## Actualizar el script
 
 Cuando cambie `Codigo.gs` en el repo:
 
 1. Pega la versión nueva en Apps Script y guarda.
-2. **Implementar → Administrar implementaciones → ✏️ (editar) → Versión:
+2. **Si la versión nueva pide un permiso nuevo** (por ejemplo, enviar correo
+   para el reporte del corte), recarga la hoja y usa una vez **Casa Belén →
+   Enviar reporte del último corte**: Google pide autorizar. Hazlo **antes**
+   del paso 3: una aplicación web sin ese permiso deja de contestarle a la
+   tablet (no se pierde nada, solo espera en la tablet).
+3. **Implementar → Administrar implementaciones → ✏️ (editar) → Versión:
    Nueva versión → Implementar.** Así la URL `/exec` no cambia y la tablet
    sigue vinculada. Una *Nueva implementación* crearía otra URL y habría que
    volver a vincular.
@@ -134,5 +163,6 @@ una hoja que ya está en uso no hace falta actualizarlo.
 El repo [casa-belen-punto-de-venta-qa](https://github.com/Irving-norte/casa-belen-punto-de-venta-qa)
 corre este mismo script sobre una hoja simulada (sin Google): módulos
 `tests/hoja` (el script solo) y `tests/sincronizacion` (la app y el script
-juntos). La instalación real en una hoja de pruebas de Google es el caso
-manual MA-02.
+juntos) y `tests/reporte` (el reporte por correo visto desde la tablet), con
+un correo simulado: ninguna prueba manda correos. La instalación real en una
+hoja de pruebas de Google es el caso manual MA-02, y el correo real, MA-03.

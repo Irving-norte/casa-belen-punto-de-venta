@@ -1,5 +1,5 @@
 import { db } from './db'
-import type { Caja, Catalogo, Existencias, Gasto, Venta } from '../dominio/tipos'
+import type { Caja, Catalogo, EstadoReporte, Existencias, Gasto, Venta } from '../dominio/tipos'
 import type {
   CajaParaHoja,
   ErrorDeCatalogo,
@@ -9,7 +9,7 @@ import type {
   RespuestaOk,
   VentaParaHoja,
 } from '../sincronizacion/protocolo'
-import { validarCatalogo, validarExistencias } from '../sincronizacion/validar'
+import { validarCatalogo, validarExistencias, validarReportes } from '../sincronizacion/validar'
 
 /**
  * Lo que la tablet guarda de la hoja de inventario (tabla `meta`):
@@ -101,7 +101,8 @@ function gastoParaHoja(g: Gasto): GastoParaHoja {
 }
 
 function cajaParaHoja(c: Caja): CajaParaHoja {
-  const { sincronizada: _s, ...resto } = c
+  // Lo del reporte lo dice la hoja: no se sube.
+  const { sincronizada: _s, reporte: _r, ...resto } = c
   return resto
 }
 
@@ -137,14 +138,31 @@ export async function tomarPendientes(
     db.cajas.where('sincronizada').equals(0).filter(cajaLista).sortBy('abiertaEn'),
   ])
   const porSubir = ventas.filter(fuera)
+  const reportes = await reportesPorConsultar()
   return {
     datos: {
       ventas: porSubir.slice(0, maxVentas).map(ventaParaHoja),
       gastos: gastos.filter(fuera).map(gastoParaHoja),
       cajas: cajas.filter(fuera).map(cajaParaHoja),
+      ...(reportes.length ? { reportes } : {}),
     },
     hayMasVentas: porSubir.length > maxVentas,
   }
+}
+
+/**
+ * El último corte ya subido, mientras la tablet no sepa si su reporte ya
+ * salió (la hoja lo manda cuando le llegan todas las ventas del corte).
+ */
+async function reportesPorConsultar(): Promise<string[]> {
+  const ultima = (await db.cajas.orderBy('abiertaEn').reverse().toArray()).find(cajaLista)
+  if (!ultima || ultima.sincronizada !== 1) return []
+  return !ultima.reporte || ultima.reporte.estado === 'pendiente' ? [ultima.id] : []
+}
+
+/** Guarda lo que dijo la hoja del reporte de una caja. */
+export async function guardarReporte(cajaId: string, reporte: EstadoReporte): Promise<void> {
+  await db.cajas.update(cajaId, { reporte })
 }
 
 /**
@@ -155,6 +173,7 @@ export async function tomarPendientes(
 export async function aplicarRespuesta(r: RespuestaOk): Promise<void> {
   const catalogo = r.catalogo ? validarCatalogo(r.catalogo) : null
   const existencias = r.existencias ? validarExistencias(r.existencias) : null
+  const reportes = validarReportes(r.reportes)
   const generadoEn = r.generadoEn ?? Date.now()
 
   await db.transaction('rw', [db.ventas, db.gastos, db.cajas, db.meta], async () => {
@@ -163,6 +182,7 @@ export async function aplicarRespuesta(r: RespuestaOk): Promise<void> {
       await db.gastos.where('id').anyOf(r.aceptados.gastos).modify({ sincronizado: 1 })
       await db.cajas.where('id').anyOf(r.aceptados.cajas).filter(cajaLista).modify({ sincronizada: 1 })
     }
+    for (const [cajaId, reporte] of Object.entries(reportes)) await db.cajas.update(cajaId, { reporte })
     if (catalogo) {
       const valor: CatalogoDeHoja = { ...catalogo, generadoEn }
       await db.meta.put({ clave: CLAVES_HOJA.catalogo, valor })

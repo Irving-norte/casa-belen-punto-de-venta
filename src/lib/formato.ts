@@ -18,3 +18,23 @@ export function normalizarBusqueda(texto: string): string {
     .toLowerCase()
     .trim()
 }
+
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+/** «3:52 p. m.» */
+export function horaCorta(ms: number): string {
+  const d = new Date(ms)
+  const h = d.getHours()
+  return `${((h + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'a. m.' : 'p. m.'}`
+}
+
+/** «hoy 3:52 p. m.», «ayer 9:05 p. m.» o «el 27 nov, 3:52 p. m.» */
+export function momentoCorto(ms: number, ahora = Date.now()): string {
+  const dia = (x: number) => new Date(x).toDateString()
+  const ayer = new Date(ahora)
+  ayer.setDate(ayer.getDate() - 1)
+  if (dia(ms) === dia(ahora)) return `hoy ${horaCorta(ms)}`
+  if (dia(ms) === dia(ayer.getTime())) return `ayer ${horaCorta(ms)}`
+  const d = new Date(ms)
+  return `el ${d.getDate()} ${MESES_CORTOS[d.getMonth()]}, ${horaCorta(ms)}`
+}

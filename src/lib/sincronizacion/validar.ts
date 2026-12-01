@@ -1,4 +1,4 @@
-import type { Categoria, Catalogo, Existencias, Precio, Producto } from '../dominio/tipos'
+import type { Categoria, Catalogo, EstadoReporte, Existencias, Precio, Producto } from '../dominio/tipos'
 import type { ErrorDeCatalogo } from './protocolo'
 
 /**
@@ -91,6 +91,34 @@ export function validarExistencias(datos: unknown): Existencias | null {
     const { cantidad, unidad } = e as Record<string, unknown>
     if (typeof cantidad !== 'number' || !Number.isFinite(cantidad)) continue
     resultado[clave] = { cantidad, unidad: typeof unidad === 'string' && unidad ? unidad : 'pieza' }
+  }
+  return resultado
+}
+
+/** Estado del reporte del corte tal como lo manda la hoja; null si no se entiende. */
+export function validarEstadoReporte(datos: unknown): EstadoReporte | null {
+  if (!datos || typeof datos !== 'object') return null
+  const x = datos as Record<string, unknown>
+  switch (x.estado) {
+    case 'enviado':
+      return typeof x.en === 'number' && Number.isFinite(x.en) ? { estado: 'enviado', en: x.en } : null
+    case 'error':
+      return { estado: 'error', mensaje: esTexto(x.mensaje) ? x.mensaje : 'Error desconocido' }
+    case 'pendiente':
+    case 'sin-enviar':
+      return { estado: x.estado }
+    default:
+      return null
+  }
+}
+
+/** { cajaId: estado } de la respuesta de «sincronizar»; lo que no se entiende se ignora. */
+export function validarReportes(datos: unknown): Record<string, EstadoReporte> {
+  const resultado: Record<string, EstadoReporte> = {}
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return resultado
+  for (const [cajaId, e] of Object.entries(datos as Record<string, unknown>)) {
+    const estado = validarEstadoReporte(e)
+    if (estado) resultado[cajaId] = estado
   }
   return resultado
 }

@@ -1,4 +1,4 @@
-import type { Caja, Catalogo, Existencias, Gasto, Venta } from '../dominio/tipos'
+import type { Caja, Catalogo, EstadoReporte, Existencias, Gasto, Venta } from '../dominio/tipos'
 import type { Entorno } from '../entorno'
 
 /**
@@ -13,22 +13,31 @@ export const VERSION_PROTOCOLO = 1
 /** Lo que se sube de cada registro. Lo del ticket (y el teléfono de ventas viejas) NO sale de la tablet. */
 export type VentaParaHoja = Omit<Venta, 'sincronizada' | 'ticketImpresoEn' | 'telefonoCliente' | 'ticketEnviadoEn'>
 export type GastoParaHoja = Omit<Gasto, 'sincronizado'>
-export type CajaParaHoja = Omit<Caja, 'sincronizada'>
+export type CajaParaHoja = Omit<Caja, 'sincronizada' | 'reporte'>
 
 export interface Pendientes {
   ventas: VentaParaHoja[]
   gastos: GastoParaHoja[]
   cajas: CajaParaHoja[]
+  /** Cajas ya subidas de las que la tablet aún no sabe si salió el reporte. */
+  reportes?: string[]
 }
 
-export type Accion = 'estado' | 'sincronizar'
+/**
+ * - estado:      ¿la hoja contesta? (al vincular)
+ * - sincronizar: sube lo pendiente; regresa catálogo, existencias y reportes.
+ * - reporte:     manda (otra vez) el reporte por correo de una caja.
+ */
+export type Accion = 'estado' | 'sincronizar' | 'reporte'
+
+export type DatosPeticion = Pendientes | { cajaId: string }
 
 export interface Peticion {
   version: number
   clave: string
   entorno: Entorno
   accion: Accion
-  datos?: Pendientes
+  datos?: DatosPeticion
 }
 
 export interface ErrorDeCatalogo {
@@ -54,10 +63,23 @@ export interface RespuestaOk {
   rechazados?: Rechazado[]
   catalogo?: Catalogo & { errores: ErrorDeCatalogo[] }
   existencias?: Existencias
+  /** Estado del reporte de las cajas subidas o consultadas (por ID de caja). */
+  reportes?: Record<string, EstadoReporte>
+  // Solo en «reporte»:
+  reporte?: EstadoReporte
 }
 
 /** Errores que reporta el script. */
-export type ErrorDelScript = 'clave' | 'entorno' | 'version' | 'sin-preparar' | 'sin-clave' | 'datos' | 'interno'
+export type ErrorDelScript =
+  | 'clave'
+  | 'entorno'
+  | 'version'
+  | 'sin-preparar'
+  | 'sin-clave'
+  | 'datos'
+  | 'interno'
+  | 'sin-corte'
+  | 'correo'
 
 export interface RespuestaFallo {
   ok: false
