@@ -4,7 +4,7 @@ import { momentoCorto } from '../lib/formato'
 import { useSincronizacion } from '../lib/hooks/sincronizacion'
 import { enviarReporte } from '../lib/sincronizacion/reporte'
 import { Modal } from './Modal'
-import { botonPrimario, botonSecundario, mensajeError, mensajeExito } from './estilos'
+import { botonPrimario, botonSecundario, mensajeError } from './estilos'
 
 /**
  * Parte baja de «Último corte»: el reporte por correo. La hoja lo manda sola
@@ -98,7 +98,6 @@ export function ReporteCorte({ caja }: { caja: Caja }) {
 
       {enviado && (
         <Modal titulo="Correo enviado exitosamente" onCerrar={() => setEnviado(false)}>
-          <p className={`mb-5 ${mensajeExito}`}>El reporte del corte se envió a la cuenta dueña de la hoja.</p>
           <button type="button" className={`${botonPrimario} w-full`} onClick={() => setEnviado(false)}>
             Aceptar
           </button>
