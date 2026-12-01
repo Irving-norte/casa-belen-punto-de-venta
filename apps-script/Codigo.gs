@@ -200,6 +200,17 @@ function menuEnviarReporte() {
   ui.alert('Reporte enviado', 'Se envió el reporte del corte ' + r.periodo + ' a ' + r.para + '.', ui.ButtonSet.OK);
 }
 
+/**
+ * Para ejecutarla desde el editor de Apps Script (arriba: elegir
+ * «autorizarPermisos» → Ejecutar) si el correo dice que falta un permiso.
+ * Google ya deja autorizar un script por casillas y, si una quedó sin marcar,
+ * no la vuelve a preguntar solo: esto se lo pide. Marcar todos los permisos.
+ */
+function autorizarPermisos() {
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  console.log('Permisos completos. El reporte se manda a ' + correoDelDueno());
+}
+
 function menuVincularTablet() {
   var ui = SpreadsheetApp.getUi();
   var entorno = entornoDeLaHoja();
