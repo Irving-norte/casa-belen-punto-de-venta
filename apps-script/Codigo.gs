@@ -192,6 +192,9 @@ function menuRevisarProductos() {
 function menuEnviarReporte() {
   var ui = SpreadsheetApp.getUi();
   if (!entornoDeLaHoja()) return ui.alert('Primero usa Casa Belén → Preparar hoja.');
+  // Si falta algún permiso (p. ej. enviar correo, o porque se desmarcó en la
+  // pantalla de Google), termina aquí y Google vuelve a pedirlo.
+  if (typeof ScriptApp.requireAllScopes === 'function') ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   var r = conCandado(function () { return reenviarReporte(''); });
   if (!r.ok) return ui.alert('Reporte', r.mensaje, ui.ButtonSet.OK);
   ui.alert('Reporte enviado', 'Se envió el reporte del corte ' + r.periodo + ' a ' + r.para + '.', ui.ButtonSet.OK);
@@ -1058,7 +1061,7 @@ function procesarReportes(ids) {
       valor = enviarReporte(f).en;
     } catch (e) {
       console.error(e);
-      valor = REPORTE_FALLO + mensajeDe(e);
+      valor = REPORTE_FALLO + motivoDeCorreo(e);
     }
     anotarReporte(t, i, valor);
   });
@@ -1092,7 +1095,7 @@ function reenviarReporte(cajaId) {
     r = enviarReporte(t.filas[i]);
   } catch (e) {
     console.error(e);
-    return fallo('correo', 'No se pudo enviar el correo: ' + mensajeDe(e));
+    return fallo('correo', 'No se pudo enviar el correo: ' + motivoDeCorreo(e));
   }
   anotarReporte(t, i, r.en);
   return { ok: true, en: r.en.getTime(), para: r.para, periodo: r.periodo };
@@ -1477,6 +1480,21 @@ function esFechaDeHoja(valor) {
 
 function mensajeDe(e) {
   return String((e && e.message) || e).slice(0, 300);
+}
+
+/**
+ * Por qué no salió un correo, para la tablet y la hoja. Sin el permiso de
+ * correo (nunca se autorizó, o se desmarcó en la pantalla de permisos de
+ * Google) Google contesta en inglés o español con la dirección del permiso:
+ * se cambia por lo que hay que hacer.
+ */
+function motivoDeCorreo(e) {
+  var m = mensajeDe(e);
+  if (m.indexOf('script.send_mail') >= 0) {
+    return 'falta autorizar el envío de correo. En la hoja, usa Casa Belén → Enviar reporte del último corte ' +
+      'y, en la ventana de Google, marca todos los permisos (también el de enviar correo).';
+  }
+  return m;
 }
 
 // ===========================================================================
