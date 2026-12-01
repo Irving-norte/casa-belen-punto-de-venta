@@ -37,8 +37,9 @@ dos cosas:
    **Casa Belén → Preparar hoja**.
    - Google pide autorizar: elige la cuenta → «Configuración avanzada» → «Ir a
      … (no seguro)» → Permitir. Es tu propio script; Google avisa porque no lo
-     revisó. Entre los permisos está **enviar correo como tú**: es para el
-     reporte del corte, que solo se manda a la cuenta dueña de la hoja.
+     revisó. Google deja elegir permisos con casillas: **marca todos**. Uno
+     es **enviar correo como tú**: es para el reporte del corte, que solo se
+     manda a la cuenta dueña de la hoja.
    - Pregunta si es la hoja de PRUEBAS: **No** para la hoja real, **Sí** para
      la de QA. No se puede cambiar después.
    - Crea las pestañas y carga los 206 productos y sus existencias en 0.
@@ -135,9 +136,12 @@ Cuando cambie `Codigo.gs` en el repo:
 1. Pega la versión nueva en Apps Script y guarda.
 2. **Si la versión nueva pide un permiso nuevo** (por ejemplo, enviar correo
    para el reporte del corte), recarga la hoja y usa una vez **Casa Belén →
-   Enviar reporte del último corte**: Google pide autorizar. Hazlo **antes**
-   del paso 3: una aplicación web sin ese permiso deja de contestarle a la
-   tablet (no se pierde nada, solo espera en la tablet).
+   Enviar reporte del último corte**: Google pide autorizar y deja elegir
+   permisos con casillas: **marca todos**. Sin el permiso de correo todo lo
+   demás sigue funcionando, pero el reporte no sale y la tablet dice «falta
+   autorizar el envío de correo». Si el menú no vuelve a preguntar: en
+   **Extensiones → Apps Script**, elige la función `correoDelDueno` arriba,
+   **Ejecutar → Revisar permisos** y marca todos.
 3. **Implementar → Administrar implementaciones → ✏️ (editar) → Versión:
    Nueva versión → Implementar.** Así la URL `/exec` no cambia y la tablet
    sigue vinculada. Una *Nueva implementación* crearía otra URL y habría que
