@@ -140,8 +140,8 @@ Cuando cambie `Codigo.gs` en el repo:
    permisos con casillas: **marca todos**. Sin el permiso de correo todo lo
    demás sigue funcionando, pero el reporte no sale y la tablet dice «falta
    autorizar el envío de correo». Si el menú no vuelve a preguntar: en
-   **Extensiones → Apps Script**, elige la función `correoDelDueno` arriba,
-   **Ejecutar → Revisar permisos** y marca todos.
+   **Extensiones → Apps Script**, elige arriba la función
+   `autorizarPermisos`, **Ejecutar → Revisar permisos** y marca todos.
 3. **Implementar → Administrar implementaciones → ✏️ (editar) → Versión:
    Nueva versión → Implementar.** Así la URL `/exec` no cambia y la tablet
    sigue vinculada. Una *Nueva implementación* crearía otra URL y habría que
