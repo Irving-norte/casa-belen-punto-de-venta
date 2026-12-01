@@ -2,8 +2,8 @@ import { ENTORNO, ES_QA } from '../entorno'
 import {
   VERSION_PROTOCOLO,
   type Accion,
+  type DatosPeticion,
   type ErrorDelScript,
-  type Pendientes,
   type Peticion,
   type Respuesta,
   type RespuestaOk,
@@ -43,7 +43,7 @@ const ESPERA_MAXIMA_MS = 45_000
  * vendedor si no hay conexión, la hoja rechaza la petición o contesta algo
  * que no es lo esperado.
  */
-export async function llamarHoja(conexion: ConexionHoja, accion: Accion, datos?: Pendientes): Promise<RespuestaOk> {
+export async function llamarHoja(conexion: ConexionHoja, accion: Accion, datos?: DatosPeticion): Promise<RespuestaOk> {
   if (!urlDeHojaValida(conexion.url)) {
     throw new ErrorDeHoja('respuesta', 'La dirección de la hoja no es válida: vuelve a vincular la tablet')
   }

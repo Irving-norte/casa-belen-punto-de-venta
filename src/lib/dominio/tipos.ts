@@ -118,11 +118,27 @@ export interface Corte {
   diferencia: number
 }
 
+/**
+ * Reporte del corte por correo, según la hoja (la hoja lo arma y lo manda a
+ * su cuenta dueña al recibir el corte):
+ *  - pendiente:  la hoja espera a que lleguen todas las ventas del corte.
+ *  - enviado:    se mandó en `en`.
+ *  - error:      el correo falló; se puede volver a intentar.
+ *  - sin-enviar: corte de antes del reporte por correo (no se manda solo).
+ */
+export type EstadoReporte =
+  | { estado: 'pendiente' }
+  | { estado: 'enviado'; en: number }
+  | { estado: 'error'; mensaje: string }
+  | { estado: 'sin-enviar' }
+
 export interface Caja {
   id: string
   abiertaEn: number
   fondoInicial: number
   cerradaEn?: number
   corte?: Corte
+  /** Lo último que dijo la hoja del reporte por correo (solo en la tablet; no va a la hoja). */
+  reporte?: EstadoReporte
   sincronizada: 0 | 1
 }

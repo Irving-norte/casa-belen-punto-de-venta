@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ReporteCorte } from '../componentes/ReporteCorte'
 import { TecladoMonto, textoACentavos } from '../componentes/TecladoMonto'
 import { botonPrimario, tarjeta, textoError } from '../componentes/estilos'
 import { abrirCaja } from '../lib/db/caja.repo'
@@ -56,6 +57,7 @@ export default function Apertura() {
           <p className="mt-4 text-sm">
             Efectivo contado: <strong data-testid="ultimo-corte-contado">{formatear(ultima.corte.efectivoContado)}</strong>
           </p>
+          <ReporteCorte caja={ultima} />
         </section>
       )}
     </div>

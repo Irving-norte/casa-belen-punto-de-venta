@@ -48,6 +48,14 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin
   internet…») que lleva a la pantalla de la hoja.
+- **Reporte del corte por correo**: cuando el corte (y todas sus ventas)
+  llega a la hoja, el script manda el reporte a la cuenta dueña de la hoja:
+  alertas al inicio (diferencia en el corte, precios fuera de rango, productos
+  por reabastecer), ventas y total por forma de pago, productos más vendidos,
+  gastos, el corte y lo que hay que reabastecer, con un enlace a la hoja. En
+  «Último corte» la tablet muestra «Reporte enviado hoy 3:52 p. m.» y permite
+  **Reenviar** (con confirmación) o **Enviar reporte** si el correo falló. La
+  hoja anota cuándo se mandó (Cortes → «Reporte enviado»).
 - **Entornos separados**: la app de producción solo sincroniza con la hoja
   real y la de QA solo con la de pruebas (lo revisan la app y el script).
 - **Privacidad**: la tablet no pide datos del cliente. Lo del ticket (cuándo se

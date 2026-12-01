@@ -6,6 +6,8 @@
  *    conteos, revisar productos y vincular la tablet.
  *  - Aplicación web (doPost): recibe de la tablet ventas, pagos, gastos y
  *    cortes, y le regresa el catálogo (pestaña Productos) y las existencias.
+ *  - Reporte por correo: cuando llega un corte (y todas sus ventas), manda
+ *    el reporte a la cuenta dueña de la hoja. La tablet puede reenviarlo.
  *
  * Este archivo vive en el repo Irving-norte/casa-belen-punto-de-venta
  * (carpeta apps-script/). No lo edites en la hoja: cámbialo en el repo y
@@ -78,9 +80,19 @@ var TABLAS = {
     nombre: 'Cortes',
     columnas: ['Caja', 'Apertura', 'Cierre', 'Fondo inicial', 'Ventas', 'Efectivo', 'Tarjeta',
       'Transferencia', 'Total vendido', 'Gastos', 'Efectivo esperado', 'Efectivo contado',
-      'Diferencia', 'Subido'],
+      'Diferencia', 'Subido', 'Reporte enviado'],
   },
 };
+
+/**
+ * Columna «Reporte enviado» de Cortes (base 0): la fecha en que se mandó el
+ * reporte, «Pendiente» mientras faltan ventas por llegar, o «No se envió: …»
+ * si el correo falló. Vacía en los cortes de antes del reporte por correo
+ * (esos nunca se mandan solos).
+ */
+var COLUMNA_REPORTE = 14;
+var REPORTE_PENDIENTE = 'Pendiente';
+var REPORTE_FALLO = 'No se envió: ';
 
 /** Orden de las pestañas en la hoja. */
 var ORDEN_TABLAS = ['productos', 'categorias', 'existencias', 'movimientos', 'ventas', 'detalle',
@@ -101,6 +113,7 @@ function onOpen() {
     .createMenu('Casa Belén')
     .addItem('Registrar entradas y conteos', 'menuRegistrarEntradasYConteos')
     .addItem('Revisar productos', 'menuRevisarProductos')
+    .addItem('Enviar reporte del último corte', 'menuEnviarReporte')
     .addSeparator()
     .addItem('Vincular tablet', 'menuVincularTablet')
     .addItem('Cambiar clave de la tablet', 'menuCambiarClave')
@@ -169,6 +182,19 @@ function menuRevisarProductos() {
   ui.alert('Productos con errores (no llegan a la tablet)', catalogo.errores.map(function (e) {
     return '• ' + e.pestana + ', renglón ' + e.fila + ': ' + e.mensaje;
   }).join('\n'), ui.ButtonSet.OK);
+}
+
+/**
+ * Manda (otra vez) el reporte del corte más reciente de la pestaña Cortes.
+ * Después de pegar una versión nueva del script, usarlo una vez es lo que
+ * pide a Google el permiso de enviar correos.
+ */
+function menuEnviarReporte() {
+  var ui = SpreadsheetApp.getUi();
+  if (!entornoDeLaHoja()) return ui.alert('Primero usa Casa Belén → Preparar hoja.');
+  var r = conCandado(function () { return reenviarReporte(''); });
+  if (!r.ok) return ui.alert('Reporte', r.mensaje, ui.ButtonSet.OK);
+  ui.alert('Reporte enviado', 'Se envió el reporte del corte ' + r.periodo + ' a ' + r.para + '.', ui.ButtonSet.OK);
 }
 
 function menuVincularTablet() {
@@ -294,22 +320,36 @@ function atender(p) {
 
   if (p.accion === 'estado') return base;
   if (p.accion === 'sincronizar') return conCandado(function () { return sincronizar(p.datos || {}, base); });
+  if (p.accion === 'reporte') {
+    var cajaId = p.datos && p.datos.cajaId;
+    if (!esId(cajaId)) return fallo('datos', 'Falta la caja del reporte');
+    return conCandado(function () {
+      var r = reenviarReporte(cajaId);
+      return r.ok ? Object.assign({}, base, { reporte: { estado: 'enviado', en: r.en } }) : r;
+    });
+  }
   return fallo('datos', 'Acción desconocida: ' + p.accion);
 }
 
 /**
  * Sube lo pendiente de la tablet y regresa el catálogo y las existencias
- * ya con lo subido descontado (en ese orden, en la misma llamada).
+ * ya con lo subido descontado (en ese orden, en la misma llamada). Si con
+ * esto un corte ya está completo, manda su reporte por correo.
  */
 function sincronizar(datos, base) {
   var ahora = new Date();
   var catalogo = construirCatalogo();
   asegurarExistencias(catalogo);
+  asegurarColumnaReporte();
   var unidades = unidadesPorClave();
 
   var ventas = registrarVentas(lista(datos.ventas), catalogo, unidades, ahora);
   var gastos = registrarGastos(lista(datos.gastos), ahora);
   var cortes = registrarCortes(lista(datos.cajas), ahora);
+  // Además de las cajas que acaba de subir, la tablet pregunta por el
+  // reporte de su último corte mientras no sepa si ya salió.
+  var consultados = lista(datos.reportes).filter(esId).slice(0, 10);
+  var reportes = procesarReportes(cortes.aceptados.concat(consultados));
   PropertiesService.getScriptProperties().setProperty(PROP.ultimaSincronizacion, String(Date.now()));
 
   return Object.assign({}, base, {
@@ -322,6 +362,7 @@ function sincronizar(datos, base) {
       errores: catalogo.errores,
     },
     existencias: calcularExistencias(),
+    reportes: reportes,
   });
 }
 
@@ -377,6 +418,7 @@ function prepararHoja(entorno) {
 
   sembrarCatalogoInicial();
   darFormato(libro);
+  asegurarColumnaReporte();
 
   var catalogo = construirCatalogo();
   asegurarExistencias(catalogo);
@@ -414,7 +456,7 @@ function darFormato(libro) {
     pagos: { 'C2:C': FORMATO_FECHA, 'E2:E': FORMATO_DINERO },
     gastos: { 'B2:B': FORMATO_FECHA, 'E2:E': FORMATO_DINERO, 'G2:G': FORMATO_FECHA },
     cortes: { 'B2:C': FORMATO_FECHA, 'D2:D': FORMATO_DINERO, 'F2:K': FORMATO_DINERO,
-      'L2:M': FORMATO_DINERO, 'N2:N': FORMATO_FECHA },
+      'L2:M': FORMATO_DINERO, 'N2:O': FORMATO_FECHA },
   };
   Object.keys(formatos).forEach(function (clave) {
     var h = hoja(clave);
@@ -774,10 +816,8 @@ function avisoDeConteo(ahora) {
 /** «hoy a las 7:42 p. m. (hace 3 min)», «ayer a las 9:05 a. m.» o «el 18/11/2026 a la 1:30 p. m.». */
 function describirMomento(fecha, ahora) {
   var dia = function (d) { return Utilities.formatDate(d, ZONA_HORARIA, 'yyyy-MM-dd'); };
-  var hm = Utilities.formatDate(fecha, ZONA_HORARIA, 'HH:mm').split(':');
-  var h = Number(hm[0]);
-  var h12 = (h + 11) % 12 + 1;
-  var reloj = (h12 === 1 ? 'a la ' : 'a las ') + h12 + ':' + hm[1] + (h < 12 ? ' a. m.' : ' p. m.');
+  var hora = horaCorta(fecha);
+  var reloj = (/^1:/.test(hora) ? 'a la ' : 'a las ') + hora;
   if (dia(fecha) === dia(ahora)) {
     var minutos = Math.max(0, Math.floor((ahora.getTime() - fecha.getTime()) / 60000));
     var hace = minutos < 1 ? 'hace menos de un minuto'
@@ -788,6 +828,13 @@ function describirMomento(fecha, ahora) {
   if (dia(fecha) === dia(new Date(ahora.getTime() - 24 * 3600 * 1000))) return 'ayer ' + reloj;
   var d = dia(fecha).split('-');
   return 'el ' + d[2] + '/' + d[1] + '/' + d[0] + ' ' + reloj;
+}
+
+/** «7:42 p. m.», «1:05 a. m.» (hora de la Ciudad de México). */
+function horaCorta(fecha) {
+  var hm = Utilities.formatDate(fecha, ZONA_HORARIA, 'HH:mm').split(':');
+  var h = Number(hm[0]);
+  return ((h + 11) % 12 + 1) + ':' + hm[1] + (h < 12 ? ' a. m.' : ' p. m.');
 }
 
 /**
@@ -968,10 +1015,468 @@ function registrarCortes(cajas, ahora) {
     yaEstan[c.id] = true;
     filas.push([celda(c.id), new Date(c.abiertaEn), new Date(c.cerradaEn), pesos(c.fondoInicial), k.numeroVentas,
       pesos(k.ventasEfectivo), pesos(k.ventasTarjeta), pesos(k.ventasTransferencia), pesos(k.totalVentas),
-      pesos(k.gastos), pesos(k.efectivoEsperado), pesos(k.efectivoContado), pesos(k.diferencia), ahora]);
+      pesos(k.gastos), pesos(k.efectivoEsperado), pesos(k.efectivoContado), pesos(k.diferencia), ahora,
+      REPORTE_PENDIENTE]);
   });
   escribirFilas(hoja('cortes'), filas);
   return r;
+}
+
+// ===========================================================================
+// Reporte del corte por correo
+// ===========================================================================
+
+var LIMITE_PRODUCTOS_REPORTE = 10;
+var MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+var DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+/** Hojas preparadas antes del reporte por correo no tienen la columna «Reporte enviado». */
+function asegurarColumnaReporte() {
+  var h = hoja('cortes');
+  var columna = COLUMNA_REPORTE + 1;
+  var encabezado = h.getRange(1, columna);
+  if (texto(encabezado.getValues()[0][0])) return;
+  encabezado.setValues([[TABLAS.cortes.columnas[COLUMNA_REPORTE]]]).setFontWeight('bold').setBackground('#F2EAD8');
+  h.getRange(2, columna, h.getMaxRows() - 1, 1).setNumberFormat(FORMATO_FECHA);
+}
+
+/**
+ * Manda el reporte de los cortes «Pendiente» que ya tienen todas sus ventas
+ * en la hoja (si faltan, espera a una siguiente sincronización). Si el correo
+ * falla lo anota y no reintenta solo: la tablet ofrece «Enviar reporte».
+ * Regresa el estado del reporte de cada caja de `ids` que ya está en Cortes.
+ */
+function procesarReportes(ids) {
+  var t = leerTabla('cortes');
+  var ventasPorCaja = null;
+  t.filas.forEach(function (f, i) {
+    if (texto(f[COLUMNA_REPORTE]) !== REPORTE_PENDIENTE) return;
+    ventasPorCaja = ventasPorCaja || contarVentasPorCaja();
+    if ((ventasPorCaja[texto(f[0])] || 0) < Number(f[4])) return;
+    var valor;
+    try {
+      valor = enviarReporte(f).en;
+    } catch (e) {
+      console.error(e);
+      valor = REPORTE_FALLO + mensajeDe(e);
+    }
+    anotarReporte(t, i, valor);
+  });
+
+  var porId = indicePorId(t);
+  var estados = {};
+  ids.forEach(function (id) {
+    if (Object.prototype.hasOwnProperty.call(porId, id)) {
+      estados[id] = estadoDeReporte(t.filas[porId[id]][COLUMNA_REPORTE]);
+    }
+  });
+  return estados;
+}
+
+/**
+ * Manda el reporte de una caja aunque ya se haya enviado (o el del último
+ * corte si `cajaId` está vacío) y anota la hora. Regresa
+ * { ok, en, para, periodo } o un fallo.
+ */
+function reenviarReporte(cajaId) {
+  asegurarColumnaReporte();
+  var t = leerTabla('cortes');
+  var i = cajaId ? indicePorId(t)[cajaId] : t.filas.length - 1;
+  if (i === undefined || i < 0) {
+    return fallo('sin-corte', cajaId
+      ? 'El corte todavía no llega a la hoja: espera a que la tablet diga «Hoja al día» y vuelve a intentar'
+      : 'Todavía no hay cortes en la pestaña Cortes');
+  }
+  var r;
+  try {
+    r = enviarReporte(t.filas[i]);
+  } catch (e) {
+    console.error(e);
+    return fallo('correo', 'No se pudo enviar el correo: ' + mensajeDe(e));
+  }
+  anotarReporte(t, i, r.en);
+  return { ok: true, en: r.en.getTime(), para: r.para, periodo: r.periodo };
+}
+
+function enviarReporte(filaCorte) {
+  var reporte = armarReporte(filaCorte);
+  var para = correoDelDueno();
+  MailApp.sendEmail({
+    to: para,
+    subject: reporte.asunto,
+    body: reporte.texto,
+    htmlBody: reporte.html,
+    name: 'Casa Belén · Punto de venta',
+  });
+  return { en: new Date(), para: para, periodo: reporte.periodo };
+}
+
+/** La cuenta dueña de la hoja (si Google no la da, la que publicó la aplicación web: es la misma). */
+function correoDelDueno() {
+  var correo = '';
+  try {
+    var duena = SpreadsheetApp.getActiveSpreadsheet().getOwner();
+    correo = duena ? duena.getEmail() : '';
+  } catch (e) {
+    // En una unidad compartida la hoja no tiene dueño.
+  }
+  if (!correo) correo = Session.getEffectiveUser().getEmail();
+  if (!correo) throw new Error('Google no dio el correo de la cuenta dueña de la hoja');
+  return correo;
+}
+
+function anotarReporte(t, i, valor) {
+  t.hoja.getRange(i + 2, COLUMNA_REPORTE + 1).setValues([[valor]]);
+  t.filas[i][COLUMNA_REPORTE] = valor;
+}
+
+function indicePorId(t) {
+  var porId = {};
+  t.filas.forEach(function (f, i) {
+    var id = texto(f[0]);
+    if (id) porId[id] = i;
+  });
+  return porId;
+}
+
+function estadoDeReporte(valor) {
+  if (esFechaDeHoja(valor)) return { estado: 'enviado', en: valor.getTime() };
+  var t = texto(valor);
+  if (t === REPORTE_PENDIENTE) return { estado: 'pendiente' };
+  if (t.indexOf(REPORTE_FALLO) === 0) return { estado: 'error', mensaje: t.slice(REPORTE_FALLO.length) };
+  return { estado: 'sin-enviar' };
+}
+
+function contarVentasPorCaja() {
+  var n = {};
+  leerTabla('ventas').filas.forEach(function (v) {
+    var caja = texto(v[3]);
+    if (caja) n[caja] = (n[caja] || 0) + 1;
+  });
+  return n;
+}
+
+// ---- Contenido ----
+
+/** Lo que dice el reporte de un renglón de Cortes. Todo el dinero en centavos. */
+function datosDelReporte(fila) {
+  var cajaId = texto(fila[0]);
+  var corte = {
+    fondo: centavosDe(fila[3]), ventas: Number(fila[4]) || 0, efectivo: centavosDe(fila[5]),
+    tarjeta: centavosDe(fila[6]), transferencia: centavosDe(fila[7]), total: centavosDe(fila[8]),
+    gastos: centavosDe(fila[9]), esperado: centavosDe(fila[10]), contado: centavosDe(fila[11]),
+    diferencia: centavosDe(fila[12]),
+  };
+
+  var ventas = {};
+  var ventasEnHoja = 0;
+  leerTabla('ventas').filas.forEach(function (v) {
+    if (texto(v[3]) !== cajaId) return;
+    ventas[texto(v[0])] = true;
+    ventasEnHoja++;
+  });
+
+  var porProducto = {};
+  var fueraDeRango = [];
+  leerTabla('detalle').filas.forEach(function (d) {
+    if (!ventas[texto(d[0])]) return;
+    var clave = texto(d[3]) + '|' + texto(d[6]);
+    var p = porProducto[clave] ||
+      (porProducto[clave] = { nombre: conVariante(d[4], d[6]), cantidad: 0, importe: 0 });
+    p.cantidad += Number(d[7]) || 0;
+    p.importe += centavosDe(d[9]);
+    if (texto(d[12]) === 'Sí') {
+      fueraDeRango.push({ nombre: conVariante(d[4], d[6]), precio: centavosDe(d[8]), folio: d[1] });
+    }
+  });
+  var productos = Object.keys(porProducto).map(function (k) { return porProducto[k]; });
+  productos.sort(function (a, b) {
+    return b.cantidad - a.cantidad || b.importe - a.importe || (a.nombre < b.nombre ? -1 : 1);
+  });
+
+  var gastos = [];
+  leerTabla('gastos').filas.forEach(function (g) {
+    if (texto(g[2]) !== cajaId) return;
+    gastos.push({ concepto: texto(g[3]), monto: centavosDe(g[4]), nota: texto(g[5]) });
+  });
+
+  var sumas = sumasDeMovimientos();
+  var reabastecer = [];
+  leerTabla('existencias').filas.forEach(function (f) {
+    var minimo = numero(f[5]);
+    if (!texto(f[0]) || minimo === null || isNaN(minimo)) return;
+    var existencia = redondear(sumas[texto(f[0])] || 0);
+    if (existencia > minimo) return;
+    reabastecer.push({
+      nombre: conVariante(f[1], f[2]), unidad: texto(f[3]) || UNIDAD_POR_DEFECTO,
+      existencia: existencia, minimo: minimo,
+    });
+  });
+
+  var alertas = [];
+  if (corte.diferencia !== 0) {
+    alertas.push((corte.diferencia < 0 ? 'Faltante' : 'Sobrante') + ' en caja: ' +
+      dinero(Math.abs(corte.diferencia)) + ' (se esperaban ' + dinero(corte.esperado) + ' y se contaron ' +
+      dinero(corte.contado) + ').');
+  }
+  if (fueraDeRango.length) {
+    alertas.push(cuantos(fueraDeRango.length, 'precio fuera de rango', 'precios fuera de rango') + ': ' +
+      fueraDeRango.map(function (x) { return x.nombre + ' a ' + dinero(x.precio) + ' (venta #' + x.folio + ')'; })
+        .join(', ') + '.');
+  }
+  if (reabastecer.length) {
+    var primeros = reabastecer.slice(0, 5).map(function (r) { return r.nombre; }).join(', ');
+    alertas.push(cuantos(reabastecer.length, 'producto por reabastecer', 'productos por reabastecer') + ': ' +
+      primeros + (reabastecer.length > 5 ? ' y ' + (reabastecer.length - 5) + ' más' : '') + '.');
+  }
+  if (ventasEnHoja < corte.ventas) {
+    var faltan = corte.ventas - ventasEnHoja;
+    alertas.push('Faltan ' + cuantos(faltan, 'venta', 'ventas') +
+      ' de este corte por llegar a la hoja: el reporte puede estar incompleto.');
+  }
+
+  return {
+    apertura: new Date(fila[1]),
+    cierre: new Date(fila[2]),
+    corte: corte,
+    productos: productos,
+    gastos: gastos,
+    reabastecer: reabastecer,
+    alertas: alertas,
+    url: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
+  };
+}
+
+function armarReporte(fila) {
+  var d = datosDelReporte(fila);
+  var qa = entornoDeLaHoja() === 'qa';
+  var periodo = periodoCorto(d.apertura, d.cierre);
+  var asunto = (qa ? '[PRUEBAS] ' : '') + 'Corte ' + periodo + ' · ' + dinero(d.corte.total) +
+    ' · Diferencia ' + diferenciaCorta(d.corte.diferencia);
+  return { asunto: asunto, periodo: periodo, texto: textoDelReporte(d, qa), html: htmlDelReporte(d, qa) };
+}
+
+/** Renglones del corte, en el mismo orden que la pantalla de la tablet. */
+function renglonesDelCorte(c) {
+  return [
+    ['Fondo inicial', dinero(c.fondo)],
+    ['+ Ventas en efectivo', dinero(c.efectivo)],
+    ['− Gastos', dinero(c.gastos)],
+    ['Efectivo esperado', dinero(c.esperado), true],
+    ['Efectivo contado', dinero(c.contado)],
+    ['Diferencia', textoDiferencia(c.diferencia), true],
+  ];
+}
+
+function textoDelReporte(d, qa) {
+  var c = d.corte;
+  var l = [];
+  if (qa) l.push('[PRUEBAS] Este reporte es de la hoja de PRUEBAS.', '');
+  l.push('CERERÍA CASA BELÉN · Reporte del corte');
+  l.push(fechaHoraLarga(d.apertura) + ' — ' + fechaHoraLarga(d.cierre), '');
+  l.push('ALERTAS');
+  if (d.alertas.length) d.alertas.forEach(function (a) { l.push('• ' + a); });
+  else l.push('Sin alertas.');
+  l.push('', 'VENTAS', cuantos(c.ventas, 'venta', 'ventas') + ' · Total vendido ' + dinero(c.total));
+  l.push('Efectivo: ' + dinero(c.efectivo), 'Tarjeta: ' + dinero(c.tarjeta), 'Transferencia: ' + dinero(c.transferencia));
+  l.push('', 'PRODUCTOS MÁS VENDIDOS');
+  if (!d.productos.length) l.push('Sin ventas.');
+  d.productos.slice(0, LIMITE_PRODUCTOS_REPORTE).forEach(function (p) {
+    l.push(p.cantidad + ' × ' + p.nombre + ' — ' + dinero(p.importe));
+  });
+  if (d.productos.length > LIMITE_PRODUCTOS_REPORTE) {
+    l.push('y ' + cuantos(d.productos.length - LIMITE_PRODUCTOS_REPORTE, 'producto más', 'productos más'));
+  }
+  l.push('', 'GASTOS');
+  if (!d.gastos.length) l.push('Sin gastos.');
+  d.gastos.forEach(function (g) {
+    l.push(g.concepto + (g.nota ? ' (' + g.nota + ')' : '') + ' — ' + dinero(g.monto));
+  });
+  if (d.gastos.length) l.push('Total de gastos: ' + dinero(c.gastos));
+  l.push('', 'CORTE');
+  renglonesDelCorte(c).forEach(function (r) { l.push(r[0] + ': ' + r[1]); });
+  l.push('', 'POR REABASTECER');
+  if (!d.reabastecer.length) l.push('Nada por reabastecer.');
+  d.reabastecer.forEach(function (r) {
+    l.push(r.nombre + ' — quedan ' + cantidadConUnidad(r.existencia, r.unidad) +
+      ' (mínimo ' + cantidadConUnidad(r.minimo, r.unidad) + ')');
+  });
+  l.push('', 'Abrir la hoja: ' + d.url);
+  return l.join('\n');
+}
+
+var COLOR = {
+  fondo: '#FAF6EF', tarjeta: '#FDFAF5', linea: '#E4D9C4', texto: '#2C1810', suave: '#6B5B4E',
+  marca: '#A9511F', avisoFondo: '#F7EACB', avisoTexto: '#6B4C14', bienFondo: '#E3E9DD', bienTexto: '#3A4533',
+  malo: '#A63D2F',
+};
+
+function htmlDelReporte(d, qa) {
+  var c = d.corte;
+  var e = escaparHtml;
+  var seccion = function (titulo, contenido) {
+    return '<h2 style="margin:28px 0 8px;font-size:16px;color:' + COLOR.texto + '">' + e(titulo) + '</h2>' + contenido;
+  };
+  var tabla = function (renglones) {
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">' +
+      renglones.map(function (r) {
+        var fuerte = r[2] ? 'font-weight:bold;' : '';
+        return '<tr><td style="padding:6px 0;border-bottom:1px solid ' + COLOR.linea + ';' + fuerte + '">' + r[0] +
+          '</td><td align="right" style="padding:6px 0 6px 12px;border-bottom:1px solid ' + COLOR.linea + ';' +
+          'white-space:nowrap;' + fuerte + '">' + r[1] + '</td></tr>';
+      }).join('') + '</table>';
+  };
+  var parrafo = function (t) { return '<p style="margin:0;color:' + COLOR.suave + '">' + e(t) + '</p>'; };
+
+  var h = [];
+  h.push('<div style="background:' + COLOR.fondo + ';padding:24px 12px;font-family:Arial,Helvetica,sans-serif;' +
+    'font-size:14px;line-height:1.45;color:' + COLOR.texto + '">');
+  h.push('<div style="max-width:600px;margin:0 auto;background:' + COLOR.tarjeta + ';border:1px solid ' +
+    COLOR.linea + ';border-radius:16px;padding:24px">');
+  if (qa) {
+    h.push('<p style="margin:0 0 16px;padding:8px 12px;border-radius:8px;background:' + COLOR.avisoFondo +
+      ';color:' + COLOR.avisoTexto + ';font-weight:bold">PRUEBAS · Este reporte es de la hoja de pruebas.</p>');
+  }
+  h.push('<p style="margin:0;letter-spacing:2px;font-size:12px;color:' + COLOR.suave + '">CERERÍA CASA BELÉN</p>');
+  h.push('<h1 style="margin:4px 0 4px;font-size:22px">Reporte del corte</h1>');
+  h.push(parrafo(fechaHoraLarga(d.apertura) + ' — ' + fechaHoraLarga(d.cierre)));
+
+  if (d.alertas.length) {
+    h.push('<div style="margin-top:20px;padding:12px 16px;border-radius:12px;background:' + COLOR.avisoFondo +
+      ';color:' + COLOR.avisoTexto + '"><p style="margin:0 0 6px;font-weight:bold">Alertas</p><ul style="margin:0;' +
+      'padding-left:20px">' + d.alertas.map(function (a) { return '<li style="margin:2px 0">' + e(a) + '</li>'; })
+      .join('') + '</ul></div>');
+  } else {
+    h.push('<p style="margin:20px 0 0;padding:12px 16px;border-radius:12px;background:' + COLOR.bienFondo +
+      ';color:' + COLOR.bienTexto + '">Sin alertas.</p>');
+  }
+
+  h.push(seccion('Ventas', tabla([
+    [e(cuantos(c.ventas, 'venta', 'ventas')), ''],
+    ['Efectivo', e(dinero(c.efectivo))],
+    ['Tarjeta', e(dinero(c.tarjeta))],
+    ['Transferencia', e(dinero(c.transferencia))],
+    ['Total vendido', e(dinero(c.total)), true],
+  ])));
+
+  var productos = d.productos.slice(0, LIMITE_PRODUCTOS_REPORTE).map(function (p) {
+    return [e(p.cantidad + ' × ' + p.nombre), e(dinero(p.importe))];
+  });
+  h.push(seccion('Productos más vendidos', productos.length ? tabla(productos) : parrafo('Sin ventas.')));
+  if (d.productos.length > LIMITE_PRODUCTOS_REPORTE) {
+    h.push('<p style="margin:6px 0 0;color:' + COLOR.suave + '">y ' +
+      e(cuantos(d.productos.length - LIMITE_PRODUCTOS_REPORTE, 'producto más', 'productos más')) + '</p>');
+  }
+
+  var gastos = d.gastos.map(function (g) {
+    return [e(g.concepto) + (g.nota ? ' <span style="color:' + COLOR.suave + '">(' + e(g.nota) + ')</span>' : ''),
+      e(dinero(g.monto))];
+  });
+  if (gastos.length) gastos.push(['Total de gastos', e(dinero(c.gastos)), true]);
+  h.push(seccion('Gastos', gastos.length ? tabla(gastos) : parrafo('Sin gastos.')));
+
+  var corte = renglonesDelCorte(c).map(function (r) { return [e(r[0]), e(r[1]), r[2]]; });
+  if (c.diferencia !== 0) {
+    var ultimo = corte[corte.length - 1];
+    ultimo[1] = '<span style="color:' + (c.diferencia < 0 ? COLOR.malo : COLOR.bienTexto) + '">' + ultimo[1] + '</span>';
+  }
+  h.push(seccion('Corte', tabla(corte)));
+
+  var reabastecer = d.reabastecer.map(function (r) {
+    return [e(r.nombre) + '<br><span style="color:' + COLOR.suave + ';font-size:12px">mínimo ' +
+      e(cantidadConUnidad(r.minimo, r.unidad)) + '</span>', 'quedan ' + e(cantidadConUnidad(r.existencia, r.unidad))];
+  });
+  h.push(seccion('Por reabastecer', reabastecer.length ? tabla(reabastecer) : parrafo('Nada por reabastecer.')));
+
+  h.push('<p style="margin:28px 0 0;text-align:center"><a href="' + e(d.url) + '" style="display:inline-block;' +
+    'padding:12px 24px;border-radius:12px;background:' + COLOR.marca + ';color:#ffffff;font-weight:bold;' +
+    'text-decoration:none">Abrir la hoja</a></p>');
+  h.push('</div><p style="max-width:600px;margin:12px auto 0;text-align:center;font-size:12px;color:' + COLOR.suave +
+    '">Reporte automático del punto de venta de Cerería Casa Belén.</p></div>');
+  return h.join('');
+}
+
+// ---- Formato ----
+
+function partesDeFecha(fecha) {
+  var d = Utilities.formatDate(fecha, ZONA_HORARIA, 'yyyy-MM-dd').split('-');
+  var anio = Number(d[0]);
+  var mes = Number(d[1]);
+  var dia = Number(d[2]);
+  return { anio: anio, mes: mes, dia: dia, semana: new Date(Date.UTC(anio, mes - 1, dia)).getUTCDay() };
+}
+
+/** «1 dic», «27 nov – 1 dic» o, si cambia el año, «30 dic 2026 – 2 ene 2027». */
+function periodoCorto(desde, hasta) {
+  var a = partesDeFecha(desde);
+  var b = partesDeFecha(hasta);
+  var corta = function (p, conAnio) { return p.dia + ' ' + MESES_CORTOS[p.mes - 1] + (conAnio ? ' ' + p.anio : ''); };
+  if (a.anio === b.anio && a.mes === b.mes && a.dia === b.dia) return corta(a, false);
+  var conAnio = a.anio !== b.anio;
+  return corta(a, conAnio) + ' – ' + corta(b, conAnio);
+}
+
+/** «vie 27 nov, 3:49 p. m.» */
+function fechaHoraLarga(fecha) {
+  var p = partesDeFecha(fecha);
+  return DIAS_CORTOS[p.semana] + ' ' + p.dia + ' ' + MESES_CORTOS[p.mes - 1] + ', ' + horaCorta(fecha);
+}
+
+/** Centavos → «$1,292», «$1,292.50» o «-$20» (como la app). */
+function dinero(centavosValor) {
+  var c = Math.abs(Math.round(centavosValor));
+  var resto = c % 100;
+  return (centavosValor < 0 && c ? '-' : '') + '$' + conMiles(Math.floor(c / 100)) +
+    (resto ? '.' + (resto < 10 ? '0' : '') + resto : '');
+}
+
+/** «$0», «+$20» (sobrante) o «-$20» (faltante). */
+function diferenciaCorta(centavosValor) {
+  return (centavosValor > 0 ? '+' : '') + dinero(centavosValor);
+}
+
+function textoDiferencia(centavosValor) {
+  if (centavosValor === 0) return 'Sin diferencia';
+  return (centavosValor < 0 ? 'Faltante de ' : 'Sobrante de ') + dinero(Math.abs(centavosValor));
+}
+
+/** «3 piezas», «1 pieza», «1.5 kg», «500 g». */
+function cantidadConUnidad(n, unidad) {
+  if (unidad === 'g' && Math.abs(n) >= 1000) return numeroConMiles(redondear(n / 1000)) + ' kg';
+  if (unidad === 'pieza') return numeroConMiles(n) + (Math.abs(n) === 1 ? ' pieza' : ' piezas');
+  return numeroConMiles(n) + ' ' + unidad;
+}
+
+function numeroConMiles(n) {
+  var partes = String(redondear(Math.abs(n))).split('.');
+  return (n < 0 ? '-' : '') + conMiles(Number(partes[0])) + (partes[1] ? '.' + partes[1] : '');
+}
+
+function conMiles(entero) {
+  return String(entero).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** «1 venta», «4 ventas». */
+function cuantos(n, singular, plural) {
+  return n + ' ' + (n === 1 ? singular : plural);
+}
+
+function conVariante(nombre, variante) {
+  return texto(nombre) + (texto(variante) ? ' · ' + texto(variante) : '');
+}
+
+function centavosDe(valor) {
+  var n = Number(valor);
+  return isFinite(n) ? centavos(n) : 0;
+}
+
+/** Fecha leída de una celda (también si viene de otro contexto, como en las pruebas). */
+function esFechaDeHoja(valor) {
+  return Object.prototype.toString.call(valor) === '[object Date]' && !isNaN(valor.getTime());
+}
+
+function mensajeDe(e) {
+  return String((e && e.message) || e).slice(0, 300);
 }
 
 // ===========================================================================
