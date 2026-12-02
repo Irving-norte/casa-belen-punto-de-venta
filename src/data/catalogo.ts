@@ -13,6 +13,9 @@ import type { Catalogo, Categoria, Precio, Producto } from '../lib/dominio/tipos
  *  - PuntoDeVenta-CatalogoFaltante.md (frascos, extras, pigmentos por color,
  *    pabilos, goteros, mecheros, variables).
  *  - PuntoDeVenta-CatalogoAromas.md (aromas 30 ml y ¼ L, regulares y de temporada).
+ *  - Correcciones de Irving del 2026-12-02 (extras, micas, pigmentos líquidos
+ *    a $45, pabilos por metro, frascos con tapa de madera y de corcho; sin
+ *    Sandía ni Parafina China ½ kg).
  *
  * Los precios se escriben en PESOS aquí por legibilidad y se convierten a
  * centavos al construir cada producto.
@@ -151,7 +154,7 @@ const temporada30 = listaFija('temporada-30', [
   ['Pay de Calabaza', 55], ['Flor de Cempasúchil', 47], ['Pan de Muerto', 55],
   ['Copal', 53], ['Palo Santo', 58], ['Frutos Rojos', 47], ['Champagne', 56],
   ['Cherry Punch', 48], ['Cera de Abeja', 55], ['Almendra', 47], ['Té Verde', 45],
-  ['Clean and Fresh', 47], ['Avellana', 49], ['Sandía', 48],
+  ['Clean and Fresh', 47], ['Avellana', 49],
 ])
 
 const aromas250 = listaFija('aromas-250', [
@@ -169,7 +172,10 @@ const temporada250 = listaFija('temporada-250', [
 
 // ---------------- Ceras ----------------
 
-/** Unidad de cada artículo a granel (los demás se cuentan por pieza). */
+/**
+ * Unidad de cada artículo que se vende por medida: kg (ceras) o m (pabilo en
+ * carrete). Los demás se cuentan por pieza.
+ */
 export const UNIDADES_ARTICULO: Record<string, string> = {}
 
 /**
@@ -189,7 +195,7 @@ const ceras: Producto[] = [
   ...granel('Cera de abeja', [['1 kg', 1, 410]]),
   ...granel('Parafina Malasia blanca', [['1 kg', 1, 95], ['½ kg', 0.5, 55]]),
   ...granel('Parafina Malasia miel', [['1 kg', 1, 105], ['½ kg', 0.5, 60]]),
-  ...granel('Parafina China', [['1 kg', 1, 85], ['½ kg', 0.5, 50]]),
+  ...granel('Parafina China', [['1 kg', 1, 85]]), // solo por kilo
   ...granel('Cera nieve', [['1 kg', 1, 140], ['½ kg', 0.5, 70]]),
   ...granel('Cera flotante', [['1 kg', 1, 145], ['½ kg', 0.5, 80]]),
   ...granel('Cera flexible', [['1 kg', 1, 150]]),
@@ -206,33 +212,63 @@ const extras = listaFija('extras', [
   ['Aceite desmoldante', 35],
   // Venía en la lista de pigmentos líquidos; no es un color, por eso va aquí.
   ['Ácido esteárico', 35],
+  ['Brillo', 55],
+  ['Cuarzos (bolsa)', 45],
+  ['Amatista en druza', 170],
+  ['Termómetro', 175],
+  ['Parrilla de inducción', 600],
+  ['Plumones de acrílico (paquete)', 140],
 ])
 
 // ---------------- Pigmentos (inventario por color) ----------------
 
 const pigmentos: Producto[] = [
-  producto('pigmentos', 'Pigmento líquido 10 ml', fijo(35), {
+  // Todos los líquidos a $45.
+  producto('pigmentos', 'Pigmento líquido 10 ml', fijo(45), {
     variantes: ['Amarillo', 'Azul', 'Rojo', 'Morado'],
   }),
   producto('pigmentos', 'Pigmento líquido negro 10 ml', fijo(45)),
-  producto('pigmentos', 'Pigmento sólido blanco', fijo(23)),
-  producto('pigmentos', 'Pigmento sólido dorado', fijo(40)),
+  // Antes «Pigmento sólido blanco» y «dorado»; ahora micas, todas a $40 y por pieza.
+  ...listaFija('pigmentos', [
+    ['Mica blanca', 40],
+    ['Mica dorada', 40],
+    ['Mica tornasol', 40],
+    ['Mica nude', 40],
+  ]),
   producto('pigmentos', 'Pigmento en polvo 3 g', fijo(17)),
   producto('pigmentos', 'Pigmento en polvo 10 g', fijo(50)),
 ]
 
 // ---------------- Pabilos ----------------
 
-const pabilos = listaFija('pabilos', [
-  ['Pabilo de madera', 1],
-  ['Portapabilos de madera', 4],
-  ['Pabilo con ficha chico', 3],
-  ['Pabilo con ficha mediano', 3],
-  ['Pabilo con ficha grande', 5],
-  ['Ficha botón', 45],
-  ['Ficha estrella', 45],
-  ['Adhesivo para pabilo', 35],
-])
+/**
+ * Pabilo en carrete: se vende por metro y cada grosor lleva su existencia en
+ * metros (Entrada = los metros del carrete nuevo).
+ */
+function porMetro(articulo: string, pesos: number): Producto {
+  UNIDADES_ARTICULO[articulo] = 'm'
+  return producto('pabilos', `${articulo} (metro)`, fijo(pesos), { articulo })
+}
+
+const pabilos: Producto[] = [
+  ...listaFija('pabilos', [
+    ['Pabilo de madera', 1],
+    ['Portapabilos de madera', 4],
+    ['Pabilo con ficha chico', 1],
+    ['Pabilo con ficha mediano', 3],
+    ['Pabilo con ficha grande', 5],
+    ['Ficha botón', 45],
+    ['Ficha estrella', 45],
+    ['Adhesivo para pabilo', 35],
+    ['Plantilla sticker grande', 17],
+    ['Plantilla sticker chica', 14],
+    ['Centrador de pabilo', 7],
+  ]),
+  ...['#8', '#10', '#11', '#14', '#16', '#18'].map((grosor) => porMetro(`Pabilo ${grosor}`, 4)),
+  ...['#20', '#22', '#24', '#26', '#32'].map((grosor) => porMetro(`Pabilo ${grosor}`, 7)),
+  porMetro('Mecha de algodón', 5),
+  ...['#12', '#18'].map((grosor) => porMetro(`Pabilo con alma de plomo ${grosor}`, 5)),
+]
 
 // ---------------- Frascos y goteros ----------------
 
@@ -243,6 +279,8 @@ const frascos = listaFija('frascos', [
   ['Frasco con tapa 280 ml', 25],
   ['Frasco ámbar con tapa 100 ml', 29],
   ['Frasco ámbar con tapa 230 ml', 37],
+  ['Frasco con tapa de madera', 65],
+  ['Frasco con tapa de corcho', 25],
 ])
 
 const goteros = listaFija('goteros', [

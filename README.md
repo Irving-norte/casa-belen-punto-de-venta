@@ -43,8 +43,8 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
 - **Existencias** por movimientos (ventas, entradas y conteos). La tablet
   muestra «Quedan 3» / «Quedan 1.5 kg» y avisa «Sin existencias», pero nunca
   bloquea una venta. Las ceras se llevan en kilos y sus presentaciones (1 kg y
-  ½ kg) descuentan del mismo costal. Lo que nunca se ha contado no muestra
-  existencia.
+  ½ kg) descuentan del mismo costal; el pabilo en carrete se vende y se cuenta
+  por metro. Lo que nunca se ha contado no muestra existencia.
 - **Vinculación** con un enlace que genera la hoja (Casa Belén → Vincular
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin
