@@ -27,6 +27,12 @@
  */
 
 var VERSION_PROTOCOLO = 1;
+/**
+ * Qué versión del script contesta. Abrir la URL /exec en el navegador la
+ * muestra: si no es la que se acaba de pegar, falta publicar una Nueva
+ * versión en la implementación que usa la tablet. Cámbiala en cada cambio.
+ */
+var REVISION_SCRIPT = '2026-12-01 · ceras en kg';
 
 var URL_APP = {
   produccion: 'https://irving-norte.github.io/casa-belen-punto-de-venta/',
@@ -260,9 +266,11 @@ function menuCambiarUrlScript() {
 
 function pedirUrlScript() {
   var ui = SpreadsheetApp.getUi();
+  var actual = PropertiesService.getScriptProperties().getProperty(PROP.urlScript);
   var r = ui.prompt(
     'Dirección de la aplicación web',
-    'Pégala desde Implementar → Administrar implementaciones (termina en /exec).',
+    (actual ? 'La que usa la tablet ahora:\n' + actual + '\n\nPara dejarla igual, toca Cancelar. ' : '') +
+      'Pégala desde Implementar → Administrar implementaciones (termina en /exec).',
     ui.ButtonSet.OK_CANCEL,
   );
   if (r.getSelectedButton() !== ui.Button.OK) return null;
@@ -300,7 +308,9 @@ function htmlVinculacion(entorno, enlace) {
 // ===========================================================================
 
 function doGet() {
-  return respuestaJson({ ok: true, servicio: 'Casa Belén · punto de venta', version: VERSION_PROTOCOLO });
+  return respuestaJson({
+    ok: true, servicio: 'Casa Belén · punto de venta', version: VERSION_PROTOCOLO, script: REVISION_SCRIPT,
+  });
 }
 
 /**

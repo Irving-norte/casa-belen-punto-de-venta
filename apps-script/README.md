@@ -157,7 +157,13 @@ Cuando cambie `Codigo.gs` en el repo:
 3. **Implementar → Administrar implementaciones → ✏️ (editar) → Versión:
    Nueva versión → Implementar.** Así la URL `/exec` no cambia y la tablet
    sigue vinculada. Una *Nueva implementación* crearía otra URL y habría que
-   volver a vincular.
+   volver a vincular. Si en la lista hay varias implementaciones, edita la
+   que tiene la misma URL que muestra **Casa Belén → Cambiar dirección del
+   script** (la que usa la tablet; toca Cancelar para no cambiarla).
+4. **Comprueba** abriendo esa URL `/exec` en el navegador: debe decir
+   `"script":"…"` con la versión que pegaste (la de `REVISION_SCRIPT` al
+   inicio de `Codigo.gs`). Si dice otra o no aparece, la tablet sigue usando
+   la versión anterior: repite el paso 3.
 
 `CatalogoInicial.gs` solo se usa al preparar una hoja con Productos vacía; en
 una hoja que ya está en uso no hace falta actualizarlo.
