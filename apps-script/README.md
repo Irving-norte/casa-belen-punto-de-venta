@@ -117,6 +117,10 @@ ya había con un ajuste («Cambio de unidad: 25,000 g = 25 kg»), su
 **Mínimo** y lo que descuenta cada presentación. Entrada, Conteo y Mínimo van
 en la unidad que diga el renglón.
 
+Pabilo en carrete (Pabilo #8 a #32, Mecha de algodón, Pabilo con alma de
+plomo): se vende por metro y su existencia va en metros (Unidad `m`). Al
+llegar un carrete, en **Entrada** van sus metros.
+
 Las pestañas **Movimientos, Ventas, Detalle de ventas, Pagos, Gastos y
 Cortes** las llena la tablet: están protegidas con advertencia porque
 corregirlas a mano descuadra las existencias y el corte.
