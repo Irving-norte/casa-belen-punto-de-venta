@@ -55,11 +55,14 @@ export async function llamarHoja(conexion: ConexionHoja, accion: Accion, datos?:
     ...(datos ? { datos } : {}),
   }
 
+  // El límite cubre también la lectura de la respuesta: si la señal se corta a
+  // media respuesta (p. ej. al cambiar de app en Android), sin esto la
+  // sincronización se quedaría esperando para siempre en «Sincronizando…».
   const cancelar = new AbortController()
   const temporizador = setTimeout(() => cancelar.abort(), ESPERA_MAXIMA_MS)
-  let respuesta: Response
+  let texto: string
   try {
-    respuesta = await fetch(conexion.url, {
+    const respuesta = await fetch(conexion.url, {
       method: 'POST',
       // text/plain evita la consulta previa de CORS (Apps Script no la contesta).
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -68,19 +71,21 @@ export async function llamarHoja(conexion: ConexionHoja, accion: Accion, datos?:
       cache: 'no-store',
       signal: cancelar.signal,
     })
+    if (!respuesta.ok) {
+      throw new ErrorDeHoja('respuesta', `La hoja contestó con un error (HTTP ${respuesta.status})`)
+    }
+    texto = await respuesta.text()
   } catch (e) {
+    if (e instanceof ErrorDeHoja) throw e
     if (cancelar.signal.aborted) throw new ErrorDeHoja('tiempo', 'La hoja tardó demasiado en contestar')
     throw new ErrorDeHoja('sin-conexion', 'No se pudo conectar con la hoja')
   } finally {
     clearTimeout(temporizador)
   }
 
-  if (!respuesta.ok) {
-    throw new ErrorDeHoja('respuesta', `La hoja contestó con un error (HTTP ${respuesta.status})`)
-  }
   let cuerpo: Respuesta
   try {
-    cuerpo = (await respuesta.json()) as Respuesta
+    cuerpo = JSON.parse(texto) as Respuesta
   } catch {
     throw new ErrorDeHoja(
       'respuesta',
