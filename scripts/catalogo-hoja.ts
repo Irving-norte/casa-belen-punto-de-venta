@@ -13,6 +13,16 @@ import { CATEGORIAS, PRODUCTOS, UNIDADES_ARTICULO } from '../src/data/catalogo.t
 const pesos = (centavos: number) => centavos / 100
 const nombreCategoria = new Map(CATEGORIAS.map((c) => [c.id, c.nombre]))
 
+/**
+ * «Descuenta» como la lee la hoja: en artículos por peso, con su unidad
+ * («1 kg», «0.5 kg») para que nadie tenga que adivinar; los demás, el número.
+ */
+function descuenta(p: (typeof PRODUCTOS)[number]): string | number {
+  const unidad = p.articulo ? UNIDADES_ARTICULO[p.articulo] : undefined
+  if (unidad === 'kg' || unidad === 'g') return `${p.descuenta ?? 1} ${unidad}`
+  return p.descuenta ?? ''
+}
+
 // Mismas columnas que la pestaña Productos (apps-script/Codigo.gs, TABLAS.productos).
 const productos = PRODUCTOS.map((p) => {
   const { precio } = p
@@ -30,7 +40,7 @@ const productos = PRODUCTOS.map((p) => {
     maximo,
     (p.variantes ?? []).join(', '),
     p.articulo ?? '',
-    p.descuenta ?? '',
+    descuenta(p),
     'Sí',
   ]
 })

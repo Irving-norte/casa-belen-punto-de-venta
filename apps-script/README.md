@@ -37,8 +37,9 @@ dos cosas:
    **Casa Belén → Preparar hoja**.
    - Google pide autorizar: elige la cuenta → «Configuración avanzada» → «Ir a
      … (no seguro)» → Permitir. Es tu propio script; Google avisa porque no lo
-     revisó. Entre los permisos está **enviar correo como tú**: es para el
-     reporte del corte, que solo se manda a la cuenta dueña de la hoja.
+     revisó. Google deja elegir permisos con casillas: **marca todos**. Uno
+     es **enviar correo como tú**: es para el reporte del corte, que solo se
+     manda a la cuenta dueña de la hoja.
    - Pregunta si es la hoja de PRUEBAS: **No** para la hoja real, **Sí** para
      la de QA. No se puede cambiar después.
    - Crea las pestañas y carga los 206 productos y sus existencias en 0.
@@ -61,8 +62,9 @@ dos cosas:
    usuario»), revisa con **Casa Belén → Cambiar dirección del script** que la
    URL guardada sea la tuya y genera un enlace nuevo.
 6. **Inventario inicial.** En la pestaña **Existencias**, escribe en la
-   columna **Conteo** lo que hay de cada cosa (piezas; gramos para las ceras)
-   y usa **Casa Belén → Registrar entradas y conteos**. Lo que no se cuenta no
+   columna **Conteo** lo que hay de cada cosa (piezas; kilos para las ceras,
+   con punto decimal: `12.5`) y usa **Casa Belén → Registrar entradas y
+   conteos**. Lo que no se cuenta no
    muestra existencia en la tablet.
 
 ## Uso diario
@@ -102,7 +104,18 @@ Reglas de la pestaña Productos:
   color lleva su propia existencia.
 - **Artículo** y **Descuenta**: solo para lo que sale de un mismo costal. Ej.:
   «Soya APF 1 kg» y «Soya APF ½ kg» tienen Artículo «Soya APF» y descuentan
-  1000 y 500 (gramos). Vacío = el producto lleva su propia existencia por pieza.
+  «1 kg» y «0.5 kg». Vacío = el producto lleva su propia existencia por pieza.
+  En las ceras, **Descuenta** se escribe con su unidad («1 kg», «½ kg»,
+  «250 g») o en gramos sin unidad (`1000`, `500`); la hoja lo convierte a la
+  **Unidad** de su renglón en Existencias. Un número chico sin unidad (`0.5`)
+  marca error para que no se confunda con gramos.
+
+Unidad de las ceras (pestaña Existencias, columna **Unidad**): `kg` (así
+vienen) o `g`. Se puede cambiar a mano en cualquier momento: en la siguiente
+sincronización (o al registrar entradas y conteos) la hoja convierte lo que
+ya había con un ajuste («Cambio de unidad: 25,000 g = 25 kg»), su
+**Mínimo** y lo que descuenta cada presentación. Entrada, Conteo y Mínimo van
+en la unidad que diga el renglón.
 
 Las pestañas **Movimientos, Ventas, Detalle de ventas, Pagos, Gastos y
 Cortes** las llena la tablet: están protegidas con advertencia porque
@@ -135,13 +148,22 @@ Cuando cambie `Codigo.gs` en el repo:
 1. Pega la versión nueva en Apps Script y guarda.
 2. **Si la versión nueva pide un permiso nuevo** (por ejemplo, enviar correo
    para el reporte del corte), recarga la hoja y usa una vez **Casa Belén →
-   Enviar reporte del último corte**: Google pide autorizar. Hazlo **antes**
-   del paso 3: una aplicación web sin ese permiso deja de contestarle a la
-   tablet (no se pierde nada, solo espera en la tablet).
+   Enviar reporte del último corte**: Google pide autorizar y deja elegir
+   permisos con casillas: **marca todos**. Sin el permiso de correo todo lo
+   demás sigue funcionando, pero el reporte no sale y la tablet dice «falta
+   autorizar el envío de correo». Si el menú no vuelve a preguntar: en
+   **Extensiones → Apps Script**, elige arriba la función
+   `autorizarPermisos`, **Ejecutar → Revisar permisos** y marca todos.
 3. **Implementar → Administrar implementaciones → ✏️ (editar) → Versión:
    Nueva versión → Implementar.** Así la URL `/exec` no cambia y la tablet
    sigue vinculada. Una *Nueva implementación* crearía otra URL y habría que
-   volver a vincular.
+   volver a vincular. Si en la lista hay varias implementaciones, edita la
+   que tiene la misma URL que muestra **Casa Belén → Cambiar dirección del
+   script** (la que usa la tablet; toca Cancelar para no cambiarla).
+4. **Comprueba** abriendo esa URL `/exec` en el navegador: debe decir
+   `"script":"…"` con la versión que pegaste (la de `REVISION_SCRIPT` al
+   inicio de `Codigo.gs`). Si dice otra o no aparece, la tablet sigue usando
+   la versión anterior: repite el paso 3.
 
 `CatalogoInicial.gs` solo se usa al preparar una hoja con Productos vacía; en
 una hoja que ya está en uso no hace falta actualizarlo.

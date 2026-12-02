@@ -174,26 +174,26 @@ export const UNIDADES_ARTICULO: Record<string, string> = {}
 
 /**
  * Ceras a granel: se pesan al vender y todas sus presentaciones descuentan
- * gramos del mismo costal (el artículo).
+ * kilos del mismo costal (el artículo).
  */
-function granel(articulo: string, presentaciones: [etiqueta: string, gramos: number, pesos: number][]): Producto[] {
-  UNIDADES_ARTICULO[articulo] = 'g'
-  return presentaciones.map(([etiqueta, gramos, pesos]) =>
-    producto('ceras', `${articulo} ${etiqueta}`, fijo(pesos), { articulo, descuenta: gramos }),
+function granel(articulo: string, presentaciones: [etiqueta: string, kilos: number, pesos: number][]): Producto[] {
+  UNIDADES_ARTICULO[articulo] = 'kg'
+  return presentaciones.map(([etiqueta, kilos, pesos]) =>
+    producto('ceras', `${articulo} ${etiqueta}`, fijo(pesos), { articulo, descuenta: kilos }),
   )
 }
 
 const ceras: Producto[] = [
-  ...granel('Soya APF', [['1 kg', 1000, 135], ['½ kg', 500, 75]]),
-  ...granel('Soya BPF', [['1 kg', 1000, 120], ['½ kg', 500, 70]]),
-  ...granel('Cera de abeja', [['1 kg', 1000, 410]]),
-  ...granel('Parafina Malasia blanca', [['1 kg', 1000, 95], ['½ kg', 500, 55]]),
-  ...granel('Parafina Malasia miel', [['1 kg', 1000, 105], ['½ kg', 500, 60]]),
-  ...granel('Parafina China', [['1 kg', 1000, 85], ['½ kg', 500, 50]]),
-  ...granel('Cera nieve', [['1 kg', 1000, 140], ['½ kg', 500, 70]]),
-  ...granel('Cera flotante', [['1 kg', 1000, 145], ['½ kg', 500, 80]]),
-  ...granel('Cera flexible', [['1 kg', 1000, 150]]),
-  ...granel('Cera en gel', [['1 kg', 1000, 140]]),
+  ...granel('Soya APF', [['1 kg', 1, 135], ['½ kg', 0.5, 75]]),
+  ...granel('Soya BPF', [['1 kg', 1, 120], ['½ kg', 0.5, 70]]),
+  ...granel('Cera de abeja', [['1 kg', 1, 410]]),
+  ...granel('Parafina Malasia blanca', [['1 kg', 1, 95], ['½ kg', 0.5, 55]]),
+  ...granel('Parafina Malasia miel', [['1 kg', 1, 105], ['½ kg', 0.5, 60]]),
+  ...granel('Parafina China', [['1 kg', 1, 85], ['½ kg', 0.5, 50]]),
+  ...granel('Cera nieve', [['1 kg', 1, 140], ['½ kg', 0.5, 70]]),
+  ...granel('Cera flotante', [['1 kg', 1, 145], ['½ kg', 0.5, 80]]),
+  ...granel('Cera flexible', [['1 kg', 1, 150]]),
+  ...granel('Cera en gel', [['1 kg', 1, 140]]),
   producto('ceras', 'Lámina de cera de abeja (24 x 40 cm)', fijo(45)),
 ]
 
