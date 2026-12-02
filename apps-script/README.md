@@ -62,8 +62,9 @@ dos cosas:
    usuario»), revisa con **Casa Belén → Cambiar dirección del script** que la
    URL guardada sea la tuya y genera un enlace nuevo.
 6. **Inventario inicial.** En la pestaña **Existencias**, escribe en la
-   columna **Conteo** lo que hay de cada cosa (piezas; gramos para las ceras)
-   y usa **Casa Belén → Registrar entradas y conteos**. Lo que no se cuenta no
+   columna **Conteo** lo que hay de cada cosa (piezas; kilos para las ceras,
+   con punto decimal: `12.5`) y usa **Casa Belén → Registrar entradas y
+   conteos**. Lo que no se cuenta no
    muestra existencia en la tablet.
 
 ## Uso diario
@@ -103,7 +104,18 @@ Reglas de la pestaña Productos:
   color lleva su propia existencia.
 - **Artículo** y **Descuenta**: solo para lo que sale de un mismo costal. Ej.:
   «Soya APF 1 kg» y «Soya APF ½ kg» tienen Artículo «Soya APF» y descuentan
-  1000 y 500 (gramos). Vacío = el producto lleva su propia existencia por pieza.
+  «1 kg» y «0.5 kg». Vacío = el producto lleva su propia existencia por pieza.
+  En las ceras, **Descuenta** se escribe con su unidad («1 kg», «½ kg»,
+  «250 g») o en gramos sin unidad (`1000`, `500`); la hoja lo convierte a la
+  **Unidad** de su renglón en Existencias. Un número chico sin unidad (`0.5`)
+  marca error para que no se confunda con gramos.
+
+Unidad de las ceras (pestaña Existencias, columna **Unidad**): `kg` (así
+vienen) o `g`. Se puede cambiar a mano en cualquier momento: en la siguiente
+sincronización (o al registrar entradas y conteos) la hoja convierte lo que
+ya había con un ajuste («Cambio de unidad: 25,000 g = 25 kg»), su
+**Mínimo** y lo que descuenta cada presentación. Entrada, Conteo y Mínimo van
+en la unidad que diga el renglón.
 
 Las pestañas **Movimientos, Ventas, Detalle de ventas, Pagos, Gastos y
 Cortes** las llena la tablet: están protegidas con advertencia porque

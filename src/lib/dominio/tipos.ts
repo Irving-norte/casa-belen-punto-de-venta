@@ -34,7 +34,7 @@ export interface Producto {
    * Ej.: «Soya APF 1 kg» y «Soya APF ½ kg» salen del artículo «Soya APF».
    */
   articulo?: string
-  /** Cuánto resta cada pieza vendida de esa existencia (p. ej. 1000 g). Vacío = 1. */
+  /** Cuánto resta cada pieza vendida de esa existencia, en su unidad (p. ej. 0.5 kg). Vacío = 1. */
   descuenta?: number
 }
 

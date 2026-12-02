@@ -1,7 +1,7 @@
 import type { Existencias, LineaVenta, Producto, Venta } from './tipos'
 
 /**
- * Existencias: cuántas piezas (o gramos) quedan según la hoja de inventario.
+ * Existencias: cuántas piezas (o kilos) quedan según la hoja de inventario.
  *
  * La hoja las calcula sumando movimientos; la tablet recibe esa foto al
  * sincronizar y le resta lo vendido que todavía no sube. Nunca bloquean una
@@ -23,7 +23,7 @@ export function claveExistencia(producto: Pick<Producto, 'id' | 'articulo'>, var
   return variante ? `${base} | ${variante}` : base
 }
 
-/** Lo que una línea resta de su existencia (p. ej. 2 × «Soya 1 kg» = 2000 g). */
+/** Lo que una línea resta de su existencia (p. ej. 2 × «Soya ½ kg» = 1 kg). */
 export function consumoDeLinea(
   linea: Pick<LineaVenta, 'productoId' | 'variante' | 'cantidad'>,
   producto: Producto | undefined,

@@ -21,6 +21,9 @@
  *    poner la fórmula en la siguiente sincronización.
  *  - Todo lo que sube la tablet lleva un ID: si llega dos veces, no se duplica.
  *  - El dinero llega en centavos (enteros) y se escribe en pesos.
+ *  - Las ceras se llevan por peso (kg o g, la Unidad de Existencias). Lo que
+ *    descuenta cada presentación se convierte solo a esa unidad, y si alguien
+ *    cambia la Unidad de g a kg (o al revés), lo que ya había se convierte.
  */
 
 var VERSION_PROTOCOLO = 1;
@@ -35,6 +38,14 @@ var CONFIGURACION_REGIONAL = 'es_MX';
 var FORMATO_DINERO = '$#,##0.00';
 var FORMATO_FECHA = 'dd/mm/yyyy hh:mm';
 var UNIDAD_POR_DEFECTO = 'pieza';
+/** Unidades de peso que la hoja sabe convertir, en gramos. */
+var GRAMOS_POR = { g: 1, kg: 1000 };
+/**
+ * En artículos por peso, «Descuenta» sin unidad va en gramos (1 kg = 1000).
+ * Menos de esto seguramente son kilos escritos sin unidad: se pide aclararlo.
+ */
+var DESCUENTA_MINIMA_EN_GRAMOS = 10;
+var FRACCIONES = { '½': 0.5, '¼': 0.25, '¾': 0.75 };
 
 /** Propiedades del script (no visibles en la hoja compartida). */
 var PROP = {
@@ -162,6 +173,10 @@ function menuRegistrarEntradasYConteos() {
   partes.push(r.ajustes + (r.ajustes === 1 ? ' conteo con diferencia' : ' conteos con diferencia') +
     ' (se registró el ajuste)');
   if (r.sinDiferencia) partes.push(r.sinDiferencia + ' conteos sin diferencia');
+  if (r.convertidas) {
+    partes.push(r.convertidas + (r.convertidas === 1 ? ' renglón cambió' : ' renglones cambiaron') +
+      ' de unidad (g ↔ kg): lo que había y su Mínimo se convirtieron');
+  }
   var texto = partes.join('\n');
   if (r.errores.length) {
     texto += '\n\nNo se registraron (se quedaron en la hoja):\n' + r.errores.map(function (e) {
@@ -355,6 +370,9 @@ function sincronizar(datos, base) {
   var catalogo = construirCatalogo();
   asegurarExistencias(catalogo);
   asegurarColumnaReporte();
+  // Antes de descontar ventas: si cambiaron una Unidad (g ↔ kg), lo que ya
+  // había pasa a la unidad nueva.
+  convertirCambiosDeUnidad(ahora);
   var unidades = unidadesPorClave();
 
   var ventas = registrarVentas(lista(datos.ventas), catalogo, unidades, ahora);
@@ -549,9 +567,14 @@ function proteger(libro) {
  *
  * Regresa también `todos`: el artículo y lo que descuenta cada producto,
  * activo o no, para descontar ventas de productos que ya se desactivaron.
+ * «Descuenta» ya va en la unidad de su existencia (½ kg → 0.5 si la Unidad
+ * es kg): así la usan la hoja y la tablet. `unidadPorArticulo` dice con qué
+ * unidad nacen los renglones nuevos de Existencias.
  */
 function construirCatalogo() {
   var errores = [];
+  var unidades = unidadesPorClave();
+  var unidadPorArticulo = {};
 
   // ---- Categorías ----
   var tc = leerTabla('categorias');
@@ -592,10 +615,25 @@ function construirCatalogo() {
     vistos[id] = true;
 
     var articulo = texto(f[8]);
-    var descuenta = numero(f[9]);
-    if (descuenta === null) descuenta = 1;
-    if (isNaN(descuenta) || descuenta <= 0) return mal('«Descuenta» debe ser un número mayor a cero');
-    todos[id] = { articulo: articulo, descuenta: descuenta, nombre: nombre };
+    var base = articulo || id;
+    var variantes = texto(f[7]).split(',').map(texto).filter(function (v, j, arr) {
+      return v && arr.indexOf(v) === j;
+    });
+    var leida = leerDescuenta(f[9]);
+    if (leida && (isNaN(leida.cantidad) || leida.cantidad <= 0)) {
+      return mal('«Descuenta» debe ser un número mayor a cero (o una cantidad como «1 kg» o «500 g»)');
+    }
+    var unidad = unidadPorArticulo[base] || unidadDeExistencia(base, variantes, unidades);
+    if (!unidad) {
+      // Artículo sin renglón en Existencias todavía: el del catálogo inicial
+      // o, si «Descuenta» lleva unidad de peso, esa.
+      unidad = unidadDe(unidadInicial(articulo));
+      if (!GRAMOS_POR[unidad] && leida && leida.unidad) unidad = leida.unidad;
+    }
+    unidadPorArticulo[base] = unidad;
+    var descuenta = descuentaEnUnidad(leida, unidad);
+    if (descuenta.error) return mal(descuenta.error);
+    todos[id] = { articulo: articulo, descuenta: descuenta.cantidad, nombre: nombre };
 
     if (normalizar(f[10]) === 'no') return; // inactivo
 
@@ -606,12 +644,9 @@ function construirCatalogo() {
     if (precio.error) return mal(precio.error);
 
     var producto = { id: id, categoriaId: categoriaId, nombre: nombre, precio: precio.precio };
-    var variantes = texto(f[7]).split(',').map(texto).filter(function (v, j, arr) {
-      return v && arr.indexOf(v) === j;
-    });
     if (variantes.length) producto.variantes = variantes;
     if (articulo) producto.articulo = articulo;
-    if (descuenta !== 1) producto.descuenta = descuenta;
+    if (descuenta.cantidad !== 1) producto.descuenta = descuenta.cantidad;
     productos.push(producto);
   });
 
@@ -621,7 +656,64 @@ function construirCatalogo() {
     errores: errores,
     todos: todos,
     nombreCategoria: nombreCategoria,
+    unidadPorArticulo: unidadPorArticulo,
   };
+}
+
+/**
+ * «Descuenta» tal como está en la hoja: un número (1000, 3) o una cantidad
+ * con unidad de peso («1 kg», «0.5 kg», «½ kg», «1,5 kg», «500 g»). null si
+ * está vacía; cantidad NaN si no se entiende.
+ */
+function leerDescuenta(valor) {
+  if (valor === null || valor === undefined || texto(valor) === '') return null;
+  if (typeof valor === 'number') return { cantidad: valor, unidad: null };
+  var t = normalizar(valor).replace(/(\d*)\s*([½¼¾])/g, function (_, entero, fraccion) {
+    return String((entero ? Number(entero) : 0) + FRACCIONES[fraccion]);
+  });
+  var m = /^([\d.,]+)\s*([a-z.\s]*)$/.exec(t);
+  if (!m) return { cantidad: NaN, unidad: null };
+  var cantidad = numeroConComa(m[1]);
+  var u = m[2].replace(/[\s.]/g, '');
+  if (!u || /^(pieza|piezas|pza|pzas|pz)$/.test(u)) return { cantidad: cantidad, unidad: null };
+  var unidad = unidadDePeso(u);
+  return unidad ? { cantidad: cantidad, unidad: unidad } : { cantidad: NaN, unidad: null };
+}
+
+/** «1,000» → 1000 (miles); «1,5» → 1.5 (coma decimal); «0.5» → 0.5. */
+function numeroConComa(t) {
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ''));
+  if (t.indexOf(',') >= 0 && t.indexOf('.') < 0) return Number(t.replace(',', '.'));
+  return t === '' ? NaN : Number(t);
+}
+
+/**
+ * Lo que descuenta una pieza vendida, en la unidad de su existencia. En
+ * artículos por peso, «Descuenta» sin unidad va en gramos (así venía el
+ * catálogo: 1000 y 500) y se convierte; con unidad («½ kg») también.
+ * Vacía: 1 de su unidad.
+ */
+function descuentaEnUnidad(leida, unidad) {
+  if (!leida) return { cantidad: 1 };
+  var cantidad;
+  if (leida.unidad) {
+    if (!GRAMOS_POR[unidad]) {
+      return { error: '«Descuenta» está en ' + leida.unidad + ', pero su existencia se cuenta por ' + unidad +
+        ': en Existencias cambia su Unidad a kg o g' };
+    }
+    cantidad = leida.cantidad * GRAMOS_POR[leida.unidad] / GRAMOS_POR[unidad];
+  } else if (GRAMOS_POR[unidad]) {
+    if (leida.cantidad < DESCUENTA_MINIMA_EN_GRAMOS) {
+      return { error: '«Descuenta» de un artículo por peso va en gramos (1 kg = 1000) o con su unidad, ' +
+        'p. ej. «' + numeroConMiles(leida.cantidad) + ' kg»' };
+    }
+    cantidad = leida.cantidad / GRAMOS_POR[unidad];
+  } else {
+    cantidad = leida.cantidad;
+  }
+  cantidad = redondear(cantidad);
+  if (cantidad <= 0) return { error: '«Descuenta» es demasiado chica para la unidad de su existencia' };
+  return { cantidad: cantidad };
 }
 
 /** Precio en pesos de la hoja → precio en centavos de la app. */
@@ -693,11 +785,12 @@ function asegurarExistencias(catalogo) {
   catalogo.productos.forEach(function (p) {
     var base = p.articulo || p.id;
     var nombre = p.articulo || p.nombre;
+    var unidad = (catalogo.unidadPorArticulo && catalogo.unidadPorArticulo[base]) || unidadDe(unidadInicial(p.articulo));
     (p.variantes || ['']).forEach(function (v) {
       var clave = claveExistencia(base, v);
       if (existentes[clave]) return;
       existentes[clave] = true;
-      nuevas.push([clave, nombre, v, unidadInicial(p.articulo)]);
+      nuevas.push([clave, nombre, v, unidad]);
     });
   });
 
@@ -775,9 +868,70 @@ function unidadInicial(articulo) {
 function unidadesPorClave() {
   var unidades = {};
   leerTabla('existencias').filas.forEach(function (f) {
-    unidades[texto(f[0])] = texto(f[3]) || UNIDAD_POR_DEFECTO;
+    unidades[texto(f[0])] = unidadDe(f[3]);
   });
   return unidades;
+}
+
+/** Unidad del renglón de Existencias de un producto (o de su primera variante que tenga renglón). */
+function unidadDeExistencia(base, variantes, unidades) {
+  var claves = variantes.length ? variantes.map(function (v) { return claveExistencia(base, v); }) : [base];
+  for (var i = 0; i < claves.length; i++) {
+    if (Object.prototype.hasOwnProperty.call(unidades, claves[i])) return unidades[claves[i]];
+  }
+  return null;
+}
+
+/** «kg», «Kg», «kilos»… → 'kg'; «g», «gr», «gramos»… → 'g'; otra cosa → null. */
+function unidadDePeso(valor) {
+  var u = normalizar(valor).replace(/[\s.]/g, '');
+  if (/^(kg|kgs|kilo|kilos|kilogramo|kilogramos)$/.test(u)) return 'kg';
+  if (/^(g|gr|grs|gramo|gramos)$/.test(u)) return 'g';
+  return null;
+}
+
+/** Unidad de un renglón de Existencias: kg o g (como sea que la escribieron), lo que diga, o pieza. */
+function unidadDe(valor) {
+  return unidadDePeso(valor) || texto(valor) || UNIDAD_POR_DEFECTO;
+}
+
+/**
+ * Si alguien cambió la Unidad de un renglón de Existencias de g a kg (o al
+ * revés), convierte lo que ya había con un ajuste: 25,000 g → 25 kg. Se nota
+ * porque el último movimiento de esa clave quedó en la otra unidad (cada
+ * movimiento guarda la unidad con que se escribió). Corre antes de escribir
+ * cualquier movimiento nuevo; regresa cuántas claves convirtió.
+ */
+function convertirCambiosDeUnidad(ahora) {
+  var sumas = {};
+  var ultima = {};
+  leerTabla('movimientos').filas.forEach(function (f) {
+    var clave = texto(f[3]);
+    var cantidad = Number(f[6]);
+    if (!clave || texto(f[6]) === '' || isNaN(cantidad)) return;
+    sumas[clave] = (sumas[clave] || 0) + cantidad;
+    ultima[clave] = unidadDePeso(f[7]);
+  });
+
+  var filas = [];
+  var t = leerTabla('existencias');
+  t.filas.forEach(function (f, i) {
+    var clave = texto(f[0]);
+    var antes = ultima[clave];
+    var ahoraEn = unidadDePeso(f[3]);
+    if (!clave || !antes || !ahoraEn || antes === ahoraEn) return;
+    var factor = GRAMOS_POR[antes] / GRAMOS_POR[ahoraEn];
+    var total = redondear(sumas[clave] || 0);
+    var convertido = redondear(total * factor);
+    filas.push([Utilities.getUuid(), ahora, 'Ajuste', celda(clave), celda(f[1]), celda(f[2]),
+      redondear(convertido - total), ahoraEn, 'Hoja',
+      'Cambio de unidad: ' + numeroConMiles(total) + ' ' + antes + ' = ' + numeroConMiles(convertido) + ' ' + ahoraEn]);
+    // El Mínimo también estaba en la unidad de antes.
+    var minimo = numero(f[5]);
+    if (minimo !== null && !isNaN(minimo)) t.hoja.getRange(i + 2, 6).setValues([[redondear(minimo * factor)]]);
+  });
+  escribirFilas(hoja('movimientos'), filas);
+  return filas.length;
 }
 
 /** Suma de Movimientos por clave. Es la misma cuenta que la fórmula de Existencias. */
@@ -803,7 +957,7 @@ function calcularExistencias() {
   leerTabla('existencias').filas.forEach(function (f) {
     var clave = texto(f[0]);
     if (!clave || !Object.prototype.hasOwnProperty.call(sumas, clave)) return;
-    resultado[clave] = { cantidad: redondear(sumas[clave]), unidad: texto(f[3]) || UNIDAD_POR_DEFECTO };
+    resultado[clave] = { cantidad: redondear(sumas[clave]), unidad: unidadDe(f[3]) };
   });
   return resultado;
 }
@@ -859,12 +1013,15 @@ function horaCorta(fecha) {
  */
 function registrarEntradasYConteos() {
   return conCandado(function () {
+    var ahora = new Date();
+    // Si cambiaron una Unidad (g ↔ kg), primero se convierte lo que había:
+    // el conteo y la entrada ya vienen en la unidad nueva.
+    var convertidas = convertirCambiosDeUnidad(ahora);
     var t = leerTabla('existencias');
     var sumas = sumasDeMovimientos();
-    var ahora = new Date();
     var movimientos = [];
     var errores = [];
-    var r = { entradas: 0, ajustes: 0, sinDiferencia: 0, errores: errores };
+    var r = { entradas: 0, ajustes: 0, sinDiferencia: 0, convertidas: convertidas, errores: errores };
     var captura = t.filas.map(function (f) { return [f[7], f[8], f[9]]; });
     var cambio = false;
 
@@ -887,7 +1044,7 @@ function registrarEntradasYConteos() {
       var actual = sumas[clave] || 0;
       var mov = function (tipo, cantidad, notaMov) {
         return [Utilities.getUuid(), ahora, tipo, celda(clave), celda(f[1]), celda(f[2]), redondear(cantidad),
-          celda(f[3]) || UNIDAD_POR_DEFECTO, 'Hoja', celda(notaMov)];
+          unidadDe(f[3]), 'Hoja', celda(notaMov)];
       };
       if (entrada !== null) {
         movimientos.push(mov('Entrada', entrada, nota));
@@ -1222,7 +1379,7 @@ function datosDelReporte(fila) {
     var existencia = redondear(sumas[texto(f[0])] || 0);
     if (existencia > minimo) return;
     reabastecer.push({
-      nombre: conVariante(f[1], f[2]), unidad: texto(f[3]) || UNIDAD_POR_DEFECTO,
+      nombre: conVariante(f[1], f[2]), unidad: unidadDe(f[3]),
       existencia: existencia, minimo: minimo,
     });
   });
