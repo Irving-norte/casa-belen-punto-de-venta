@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { MedidaDePantalla } from '../componentes/MedidaDePantalla'
 import { Modal } from '../componentes/Modal'
 import {
   botonPeligro,
@@ -151,6 +152,8 @@ export default function Sincronizacion() {
           </button>
         </div>
       )}
+
+      <MedidaDePantalla />
 
       {confirmarDesvincular && (
         <Modal titulo="¿Desvincular de la hoja?" onCerrar={() => setConfirmarDesvincular(false)}>
