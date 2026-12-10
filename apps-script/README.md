@@ -42,7 +42,7 @@ dos cosas:
      manda a la cuenta dueña de la hoja.
    - Pregunta si es la hoja de PRUEBAS: **No** para la hoja real, **Sí** para
      la de QA. No se puede cambiar después.
-   - Crea las pestañas y carga los 206 productos y sus existencias en 0.
+   - Crea las pestañas y carga los 231 productos, sus existencias en 0 y la bodega (ver «Bodega y traspasos»).
 4. **Publicar la aplicación web.** En Apps Script: **Implementar → Nueva
    implementación → ⚙ → Aplicación web**.
    - Ejecutar como: **Yo**.
@@ -63,16 +63,16 @@ dos cosas:
    URL guardada sea la tuya y genera un enlace nuevo.
 6. **Inventario inicial.** En la pestaña **Existencias**, escribe en la
    columna **Conteo** lo que hay de cada cosa (piezas; kilos para las ceras,
-   con punto decimal: `12.5`) y usa **Casa Belén → Registrar entradas y
-   conteos**. Lo que no se cuenta no
+   con punto decimal: `12.5`) y usa **Casa Belén → Registrar entradas,
+   conteos y traspasos**. Lo que no se cuenta no
    muestra existencia en la tablet.
 
 ## Uso diario
 
 | Para… | En la hoja |
 |---|---|
-| Registrar mercancía que llegó | Existencias → columna **Entrada** → Casa Belén → Registrar entradas y conteos |
-| Corregir con un conteo físico | Existencias → columna **Conteo** → Casa Belén → Registrar entradas y conteos (registra la diferencia como ajuste). Antes de registrar, la hoja dice cuándo sincronizó la tablet por última vez. |
+| Registrar mercancía que llegó | Existencias → columna **Entrada** → Casa Belén → Registrar entradas, conteos y traspasos |
+| Corregir con un conteo físico | Existencias → columna **Conteo** → Casa Belén → Registrar entradas, conteos y traspasos (registra la diferencia como ajuste). Antes de registrar, la hoja dice cuándo sincronizó la tablet por última vez. |
 | Cambiar un precio o un nombre | Productos → edita la celda. La tablet lo recibe en su siguiente sincronización (o con «Sincronizar ahora»). |
 | Agregar un producto | Productos → renglón nuevo con Categoría, Nombre y precio; deja el **ID vacío** (lo pone el script). |
 | Dejar de vender algo | Productos → **Activo = No**. No borres renglones: las ventas pasadas los usan. |
@@ -91,7 +91,7 @@ que contaste. Las entradas solo suman: se registran a cualquier hora.
 Las columnas **Existencia** y **Estado** son fórmulas (la suma de
 Movimientos): no escribas en ellas. Si alguien escribe encima o aparece
 `#ERROR!`, el script vuelve a poner las fórmulas en la siguiente
-sincronización de la tablet (o al usar Registrar entradas y conteos). Lo que
+sincronización de la tablet (o al usar Registrar entradas, conteos y traspasos). Lo que
 ve la tablet siempre sale de Movimientos, no de esa columna.
 
 Reglas de la pestaña Productos:
@@ -112,7 +112,7 @@ Reglas de la pestaña Productos:
 
 Unidad de las ceras (pestaña Existencias, columna **Unidad**): `kg` (así
 vienen) o `g`. Se puede cambiar a mano en cualquier momento: en la siguiente
-sincronización (o al registrar entradas y conteos) la hoja convierte lo que
+sincronización (o al registrar entradas, conteos y traspasos) la hoja convierte lo que
 ya había con un ajuste («Cambio de unidad: 25,000 g = 25 kg»), su
 **Mínimo** y lo que descuenta cada presentación. Entrada, Conteo y Mínimo van
 en la unidad que diga el renglón.
@@ -121,8 +121,53 @@ Pabilo en carrete (Pabilo #8 a #32, Mecha de algodón, Pabilo con alma de
 plomo): se vende por metro y su existencia va en metros (Unidad `m`). Al
 llegar un carrete, en **Entrada** van sus metros.
 
-Las pestañas **Movimientos, Ventas, Detalle de ventas, Pagos, Gastos y
-Cortes** las llena la tablet: están protegidas con advertencia porque
+## Bodega y traspasos
+
+La bodega es aparte de la tienda y la tablet no la ve: cuatro pestañas que
+«Preparar hoja» agrega sin tocar lo que ya hay.
+
+| Pestaña | Para qué |
+|---|---|
+| **Bodega** | Cuánto hay de cada material, en la unidad en que se cuenta (`g`, `kg`, `ml`, `l`, `pieza` o `m`). Columnas **Entrada**, **Conteo** y **Mínimo** como en Existencias. |
+| **Traspasos** | Lo que pasa de la bodega a la tienda: una línea por traspaso. |
+| **Equivalencias** | Cuánto material de bodega lleva cada pieza que se vende («Aromas 30 ml» = `30 ml`). |
+| **Movimientos bodega** | Lo que mueve la bodega (la llena el menú; protegida con advertencia). |
+
+- **Entrada y Conteo de bodega**: igual que en la tienda. Pueden llevar unidad
+  («1 l», «250 ml», «½ kg»): se convierte a la Unidad del renglón. Un conteo de
+  bodega solo ajusta la bodega; un conteo de tienda nunca toca la bodega.
+- **Traspaso**: en **Traspasos** escribe el **Producto** (o el artículo, p. ej.
+  «Soya APF»), la **Variante** si tiene (el color) y la **Cantidad** en la
+  unidad de la **tienda** (piezas; kg las ceras; metros el pabilo). La
+  **Categoría** solo si el nombre se repite («Lavanda» está en Aromas 30 ml y en
+  Aromas ¼ L). Luego **Casa Belén → Registrar entradas, conteos y traspasos**:
+  resta de la bodega lo que gastan esas piezas y las suma en la tienda, en un
+  solo paso. **Estado** dice «Registrado» (no se vuelve a registrar) o «No se
+  registró: …» con lo que falta, y se reintenta.
+- **Equivalencias**: columnas **Categoría**, **Producto**, **Artículo de
+  bodega** y **Cantidad por pieza**. Un renglón con Producto aplica a ese
+  producto; con solo Categoría, a todos los de la categoría (así las ~100
+  aromas son 4 renglones). El Artículo de bodega puede llevar `{producto}` y
+  `{variante}` («Aroma {producto}», «Pigmento líquido {variante}»); vacío = el
+  nombre del producto. **Cantidad por pieza** siempre lleva unidad («30 ml»,
+  «3 g», «25 g»).
+- **Sin renglón de equivalencia**: las ceras (la tienda las cuenta en kg o g) se
+  pasan igual de la bodega, con el mismo nombre. Cualquier otro producto sin
+  equivalencia **no se registra**: avisa, no adivina.
+- **Peso con peso, volumen con volumen**: no se convierten litros a kilos.
+- **Bodega en negativo**: el traspaso se registra, pero la bodega queda en
+  **«Falta registrar»** y el aviso del menú lo nombra: falta una entrada o un
+  conteo.
+- **Cambiar la Unidad** de un material de bodega (g ↔ kg, ml ↔ l) convierte lo
+  que había y su Mínimo una sola vez, como en la tienda.
+- La hoja nueva trae las equivalencias descritas por Irving (aromas, olimpia,
+  estearina, ácido esteárico, protector UV, pigmentos, micas, pabilo y ficha
+  botón). Las que no se conocen quedan **vacías** (la cantidad de Protector UV,
+  cuánto pesa un metro de cada pabilo, cuánto una bolsa de ficha botón): el
+  traspaso avisa «falta la Cantidad por pieza» hasta que se escriban.
+
+Las pestañas **Movimientos, Movimientos bodega, Ventas, Detalle de ventas,
+Pagos, Gastos y Cortes** las llena la tablet o el menú: están protegidas con advertencia porque
 corregirlas a mano descuadra las existencias y el corte.
 
 ## Reporte del corte por correo
@@ -188,7 +233,7 @@ una hoja que ya está en uso no hace falta actualizarlo.
 
 El repo [casa-belen-punto-de-venta-qa](https://github.com/Irving-norte/casa-belen-punto-de-venta-qa)
 corre este mismo script sobre una hoja simulada (sin Google): módulos
-`tests/hoja` (el script solo) y `tests/sincronizacion` (la app y el script
+`tests/hoja` (el script solo, con la bodega) y `tests/sincronizacion` (la app y el script
 juntos) y `tests/reporte` (el reporte por correo visto desde la tablet), con
 un correo simulado: ninguna prueba manda correos. La instalación real en una
 hoja de pruebas de Google es el caso manual MA-02, y el correo real, MA-03.

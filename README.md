@@ -45,6 +45,10 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   bloquea una venta. Las ceras se llevan en kilos y sus presentaciones (1 kg y
   ½ kg) descuentan del mismo costal; el pabilo en carrete se vende y se cuenta
   por metro. Lo que nunca se ha contado no muestra existencia.
+- **Bodega** (solo en la hoja, la tablet no la ve): pestañas Bodega, Traspasos
+  y Equivalencias. Un traspaso resta de la bodega y suma en la tienda en un
+  solo paso, con la equivalencia de cada pieza (30 ml, 3 g, 25 g…). Detalle en
+  `apps-script/README.md`.
 - **Vinculación** con un enlace que genera la hoja (Casa Belén → Vincular
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin

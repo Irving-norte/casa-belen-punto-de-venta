@@ -2,8 +2,8 @@
  * Cerería Casa Belén — Punto de venta
  * Apps Script de la hoja de inventario (fase 2).
  *
- *  - Menú «Casa Belén» en la hoja: preparar la hoja, registrar entradas y
- *    conteos, revisar productos y vincular la tablet.
+ *  - Menú «Casa Belén» en la hoja: preparar la hoja, registrar entradas,
+ *    conteos y traspasos de bodega, revisar productos y vincular la tablet.
  *  - Aplicación web (doPost): recibe de la tablet ventas, pagos, gastos y
  *    cortes, y le regresa el catálogo (pestaña Productos) y las existencias.
  *  - Reporte por correo: cuando llega un corte (y todas sus ventas), manda
@@ -24,6 +24,10 @@
  *  - Las ceras se llevan por peso (kg o g, la Unidad de Existencias). Lo que
  *    descuenta cada presentación se convierte solo a esa unidad, y si alguien
  *    cambia la Unidad de g a kg (o al revés), lo que ya había se convierte.
+ *  - La bodega es aparte: pestañas Bodega, Movimientos bodega, Traspasos y
+ *    Equivalencias. La tablet nunca las ve. Un traspaso resta de la bodega y
+ *    suma en la tienda (Movimientos) en un solo paso; la pestaña Equivalencias
+ *    dice cuánto material de bodega lleva cada pieza (30 ml, 3 g…).
  */
 
 var VERSION_PROTOCOLO = 1;
@@ -32,7 +36,7 @@ var VERSION_PROTOCOLO = 1;
  * muestra: si no es la que se acaba de pegar, falta publicar una Nueva
  * versión en la implementación que usa la tablet. Cámbiala en cada cambio.
  */
-var REVISION_SCRIPT = '2026-12-01 · ceras en kg';
+var REVISION_SCRIPT = '2026-12-10 · bodega';
 
 var URL_APP = {
   produccion: 'https://irving-norte.github.io/casa-belen-punto-de-venta/',
@@ -46,6 +50,20 @@ var FORMATO_FECHA = 'dd/mm/yyyy hh:mm';
 var UNIDAD_POR_DEFECTO = 'pieza';
 /** Unidades de peso que la hoja sabe convertir, en gramos. */
 var GRAMOS_POR = { g: 1, kg: 1000 };
+/**
+ * Unidades de medida que la bodega sabe convertir. Solo dentro de la misma
+ * familia: peso con peso y volumen con volumen (litros a kilos depende de la
+ * densidad de cada material y nunca se adivina).
+ */
+var MEDIDAS = {
+  g: { familia: 'peso', valor: 1 },
+  kg: { familia: 'peso', valor: 1000 },
+  ml: { familia: 'volumen', valor: 1 },
+  l: { familia: 'volumen', valor: 1000 },
+};
+/** Unidad con la que se da de alta en Bodega un material nuevo, según la medida de su equivalencia. */
+var UNIDAD_DE_BODEGA_POR_FAMILIA = { peso: 'g', volumen: 'ml' };
+var UNIDADES_DE_BODEGA = ['g', 'kg', 'ml', 'l', 'pieza', 'm'];
 /**
  * En artículos por peso, «Descuenta» sin unidad va en gramos (1 kg = 1000).
  * Menos de esto seguramente son kilos escritos sin unidad: se pide aclararlo.
@@ -99,6 +117,23 @@ var TABLAS = {
       'Transferencia', 'Total vendido', 'Gastos', 'Efectivo esperado', 'Efectivo contado',
       'Diferencia', 'Subido', 'Reporte enviado'],
   },
+  // ---- Bodega (la tablet no la usa) ----
+  bodega: {
+    nombre: 'Bodega',
+    columnas: ['Artículo', 'Unidad', 'Existencia', 'Mínimo', 'Estado', 'Entrada', 'Conteo', 'Nota'],
+  },
+  movBodega: {
+    nombre: 'Movimientos bodega',
+    columnas: ['ID', 'Fecha', 'Tipo', 'Artículo', 'Cantidad', 'Unidad', 'Referencia', 'Nota'],
+  },
+  traspasos: {
+    nombre: 'Traspasos',
+    columnas: ['Categoría', 'Producto', 'Variante', 'Cantidad', 'Nota', 'Estado', 'Registrado', 'ID'],
+  },
+  equivalencias: {
+    nombre: 'Equivalencias',
+    columnas: ['Categoría', 'Producto', 'Artículo de bodega', 'Cantidad por pieza', 'Nota'],
+  },
 };
 
 /**
@@ -113,10 +148,10 @@ var REPORTE_FALLO = 'No se envió: ';
 
 /** Orden de las pestañas en la hoja. */
 var ORDEN_TABLAS = ['productos', 'categorias', 'existencias', 'movimientos', 'ventas', 'detalle',
-  'pagos', 'gastos', 'cortes'];
+  'pagos', 'gastos', 'cortes', 'bodega', 'traspasos', 'equivalencias', 'movBodega'];
 
 /** Pestañas que solo escribe la tablet o el menú: se protegen con advertencia. */
-var TABLAS_AUTOMATICAS = ['movimientos', 'ventas', 'detalle', 'pagos', 'gastos', 'cortes'];
+var TABLAS_AUTOMATICAS = ['movimientos', 'ventas', 'detalle', 'pagos', 'gastos', 'cortes', 'movBodega'];
 
 var FORMAS_PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
 var TIPOS_CLIENTE = { general: 'General', alumno: 'Alumno' };
@@ -128,7 +163,7 @@ var TIPOS_CLIENTE = { general: 'General', alumno: 'Alumno' };
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Casa Belén')
-    .addItem('Registrar entradas y conteos', 'menuRegistrarEntradasYConteos')
+    .addItem('Registrar entradas, conteos y traspasos', 'menuRegistrarEntradasYConteos')
     .addItem('Revisar productos', 'menuRevisarProductos')
     .addItem('Enviar reporte del último corte', 'menuEnviarReporte')
     .addSeparator()
@@ -173,8 +208,15 @@ function menuRegistrarEntradasYConteos() {
   if (aviso && ui.alert('Registrar conteos', aviso, ui.ButtonSet.YES_NO) !== ui.Button.YES) {
     return ui.alert('No se registró nada. Lo capturado sigue en la hoja.');
   }
+  // Orden: lo que llega a la bodega, lo que pasa a la tienda y, al final, la
+  // tienda (un conteo de tienda debe contar también lo recién traspasado).
+  var conBodega = hayBodega();
+  var b = conBodega ? registrarBodega() : null;
+  var tr = conBodega ? registrarTraspasos() : null;
   var r = registrarEntradasYConteos();
+
   var partes = [];
+  partes.push('TIENDA');
   partes.push(r.entradas + (r.entradas === 1 ? ' entrada registrada' : ' entradas registradas'));
   partes.push(r.ajustes + (r.ajustes === 1 ? ' conteo con diferencia' : ' conteos con diferencia') +
     ' (se registró el ajuste)');
@@ -183,13 +225,37 @@ function menuRegistrarEntradasYConteos() {
     partes.push(r.convertidas + (r.convertidas === 1 ? ' renglón cambió' : ' renglones cambiaron') +
       ' de unidad (g ↔ kg): lo que había y su Mínimo se convirtieron');
   }
-  var texto = partes.join('\n');
-  if (r.errores.length) {
-    texto += '\n\nNo se registraron (se quedaron en la hoja):\n' + r.errores.map(function (e) {
-      return '• Renglón ' + e.fila + ': ' + e.mensaje;
-    }).join('\n');
+  if (b) {
+    partes.push('');
+    partes.push('BODEGA');
+    partes.push(b.entradas + (b.entradas === 1 ? ' entrada registrada' : ' entradas registradas') + ', ' +
+      b.ajustes + (b.ajustes === 1 ? ' conteo con diferencia' : ' conteos con diferencia') +
+      (b.sinDiferencia ? ', ' + b.sinDiferencia + ' sin diferencia' : ''));
+    if (b.convertidas) {
+      partes.push(b.convertidas + (b.convertidas === 1 ? ' artículo cambió' : ' artículos cambiaron') +
+        ' de unidad: lo que había y su Mínimo se convirtieron');
+    }
+    partes.push(tr.registrados + (tr.registrados === 1 ? ' traspaso registrado' : ' traspasos registrados') +
+      ' (bodega → tienda)');
+    if (tr.negativos.length) {
+      partes.push('Bodega quedó en negativo: ' + tr.negativos.join(', ') +
+        '. Falta una entrada o un conteo de bodega.');
+    }
+  } else {
+    partes.push('');
+    partes.push('Falta Casa Belén → Preparar hoja para activar la bodega.');
   }
-  ui.alert('Entradas y conteos', texto, ui.ButtonSet.OK);
+  var texto = partes.join('\n');
+  var errores = r.errores.map(function (e) { return '• Tienda, renglón ' + e.fila + ': ' + e.mensaje; });
+  if (b) {
+    errores = errores.concat(
+      b.errores.map(function (e) { return '• Bodega, renglón ' + e.fila + ': ' + e.mensaje; }),
+      tr.errores.map(function (e) { return '• Traspasos, renglón ' + e.fila + ': ' + e.mensaje; }));
+  }
+  if (errores.length) {
+    texto += '\n\nNo se registraron (se quedaron en la hoja):\n' + errores.join('\n');
+  }
+  ui.alert('Entradas, conteos y traspasos', texto, ui.ButtonSet.OK);
 }
 
 function menuRevisarProductos() {
@@ -459,11 +525,13 @@ function prepararHoja(entorno) {
   });
 
   sembrarCatalogoInicial();
+  sembrarBodegaInicial();
   darFormato(libro);
   asegurarColumnaReporte();
 
   var catalogo = construirCatalogo();
   asegurarExistencias(catalogo);
+  asegurarBodega(catalogo);
   proteger(libro);
 
   return {
@@ -499,6 +567,11 @@ function darFormato(libro) {
     gastos: { 'B2:B': FORMATO_FECHA, 'E2:E': FORMATO_DINERO, 'G2:G': FORMATO_FECHA },
     cortes: { 'B2:C': FORMATO_FECHA, 'D2:D': FORMATO_DINERO, 'F2:K': FORMATO_DINERO,
       'L2:M': FORMATO_DINERO, 'N2:O': FORMATO_FECHA },
+    bodega: { 'C2:D': '#,##0.###' },
+    movBodega: { 'B2:B': FORMATO_FECHA, 'E2:E': '#,##0.###' },
+    traspasos: { 'D2:D': '#,##0.###', 'G2:G': FORMATO_FECHA },
+    // «30 ml», «3 g»: que la hoja los deje como texto.
+    equivalencias: { 'D2:D': '@' },
   };
   Object.keys(formatos).forEach(function (clave) {
     var h = hoja(clave);
@@ -546,6 +619,75 @@ function darFormato(libro) {
       .requireNumberGreaterThanOrEqualTo(0)
       .setAllowInvalid(false)
       .setHelpText('Escribe un número (piezas o gramos)')
+      .build(),
+  );
+  darFormatoDeBodega(categorias);
+}
+
+function darFormatoDeBodega(categorias) {
+  var bodega = hoja('bodega');
+  bodega.getRange('A1').setNote(
+    'Artículo: el material tal como lo cuentas en la bodega (p. ej. «Olimpia», «Aroma Lavanda»). ' +
+      'Si agregas uno, escribe también su Unidad y usa Casa Belén → Registrar entradas, conteos y traspasos.',
+  );
+  bodega.getRange('B1').setNote(
+    'Unidad en que se cuenta (g, kg, ml, l, pieza o m). Si la cambias de g a kg (o ml a l), lo que había se convierte solo.',
+  );
+  bodega.getRange('D1').setNote('Mínimo: si la existencia llega a este número, Estado dice «Reabastecer».');
+  bodega.getRange('F1').setNote(
+    'Entrada: lo que llegó a la bodega. Puede llevar unidad: «1 kg», «250 ml», «½ l». Sin unidad va en la Unidad del renglón.',
+  );
+  bodega.getRange('G1').setNote(
+    'Conteo: lo que contaste físicamente en la bodega. El script registra la diferencia como ajuste. ' +
+      'Nunca toca la existencia de la tienda.',
+  );
+  bodega.getRange('B2:B').setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(UNIDADES_DE_BODEGA, true).setAllowInvalid(false).build(),
+  );
+
+  var traspasos = hoja('traspasos');
+  traspasos.hideColumns(8);
+  traspasos.getRange('A1').setNote(
+    'Traspaso: material que pasa de la bodega a la tienda. Llena Producto (o Artículo, p. ej. «Soya APF»), ' +
+      'Variante si el producto la tiene (un color), y Cantidad en la unidad de la TIENDA (piezas, kg o metros). ' +
+      'Categoría solo si el nombre se repite (p. ej. «Lavanda» en Aromas 30 ml y en Aromas ¼ L). ' +
+      'Luego usa Casa Belén → Registrar entradas, conteos y traspasos.',
+  );
+  traspasos.getRange('F1').setNote(
+    'Lo llena el script. «Registrado» no se vuelve a registrar; «No se registró» dice qué corregir y se reintenta.',
+  );
+  traspasos.getRange('A2:A').setDataValidation(
+    SpreadsheetApp.newDataValidation()
+      .requireValueInRange(categorias.getRange('B2:B'), true)
+      .setAllowInvalid(false)
+      .setHelpText('Elige una categoría de la pestaña Categorías (solo si el nombre del producto se repite)')
+      .build(),
+  );
+  traspasos.getRange('D2:D').setDataValidation(
+    SpreadsheetApp.newDataValidation()
+      .requireNumberGreaterThanOrEqualTo(0)
+      .setAllowInvalid(false)
+      .setHelpText('Cuántas piezas (o kg o metros) pasaron a la tienda')
+      .build(),
+  );
+
+  var equivalencias = hoja('equivalencias');
+  equivalencias.getRange('A1').setNote(
+    'Cuánto material de bodega lleva cada pieza de la tienda. Escribe el Producto, o solo la Categoría para ' +
+      'aplicarlo a todos sus productos (p. ej. Aromas 30 ml = 30 ml). Un producto con renglón propio gana sobre su categoría.',
+  );
+  equivalencias.getRange('C1').setNote(
+    'Artículo de bodega: puede llevar {producto} y {variante} (p. ej. «Aroma {producto}»). ' +
+      'Vacío = el nombre del producto. Ceras y otros artículos que se pasan igual (kg → kg) no necesitan renglón.',
+  );
+  equivalencias.getRange('D1').setNote(
+    'Cantidad por pieza: SIEMPRE con unidad (g, kg, ml o l): «30 ml», «3 g», «¼ l». ' +
+      'Peso con peso y volumen con volumen: no se convierten litros a kilos.',
+  );
+  equivalencias.getRange('A2:A').setDataValidation(
+    SpreadsheetApp.newDataValidation()
+      .requireValueInRange(categorias.getRange('B2:B'), true)
+      .setAllowInvalid(false)
       .build(),
   );
 }
@@ -892,12 +1034,48 @@ function unidadDeExistencia(base, variantes, unidades) {
   return null;
 }
 
-/** «kg», «Kg», «kilos»… → 'kg'; «g», «gr», «gramos»… → 'g'; otra cosa → null. */
-function unidadDePeso(valor) {
+/**
+ * «kg», «Kg», «kilos»… → 'kg'; «g», «gr», «gramos»… → 'g'; «ml», «mililitros»
+ * → 'ml'; «l», «L», «litros» → 'l'; otra cosa → null.
+ */
+function unidadDeMedida(valor) {
   var u = normalizar(valor).replace(/[\s.]/g, '');
   if (/^(kg|kgs|kilo|kilos|kilogramo|kilogramos)$/.test(u)) return 'kg';
   if (/^(g|gr|grs|gramo|gramos)$/.test(u)) return 'g';
+  if (/^(ml|mls|mililitro|mililitros)$/.test(u)) return 'ml';
+  if (/^(l|lt|lts|litro|litros)$/.test(u)) return 'l';
   return null;
+}
+
+/** Lo mismo, pero solo peso (kg o g): es lo que usan las existencias de la tienda. */
+function unidadDePeso(valor) {
+  var u = unidadDeMedida(valor);
+  return u === 'g' || u === 'kg' ? u : null;
+}
+
+/** Convierte una cantidad entre unidades de medida; null si son de familias distintas o desconocidas. */
+function convertirMedida(cantidad, de, a) {
+  if (!MEDIDAS[de] || !MEDIDAS[a] || MEDIDAS[de].familia !== MEDIDAS[a].familia) return null;
+  return cantidad * MEDIDAS[de].valor / MEDIDAS[a].valor;
+}
+
+/**
+ * Una cantidad con unidad de medida opcional: «30 ml», «½ kg», «1,5 l», «250»,
+ * o un número. null si la celda está vacía; cantidad NaN si no se entiende.
+ */
+function leerMedida(valor) {
+  if (valor === null || valor === undefined || texto(valor) === '') return null;
+  if (typeof valor === 'number') return { cantidad: valor, unidad: null };
+  var t = normalizar(valor).replace(/(\d*)\s*([½¼¾])/g, function (_, entero, fraccion) {
+    return String((entero ? Number(entero) : 0) + FRACCIONES[fraccion]);
+  });
+  var m = /^([\d.,]+)\s*([a-z.\s]*)$/.exec(t);
+  if (!m) return { cantidad: NaN, unidad: null };
+  var cantidad = numeroConComa(m[1]);
+  var u = m[2].replace(/[\s.]/g, '');
+  if (!u) return { cantidad: cantidad, unidad: null };
+  var unidad = unidadDeMedida(u);
+  return unidad ? { cantidad: cantidad, unidad: unidad } : { cantidad: NaN, unidad: null };
 }
 
 /** Unidad de un renglón de Existencias: kg o g (como sea que la escribieron), lo que diga, o pieza. */
@@ -1075,6 +1253,523 @@ function registrarEntradasYConteos() {
     escribirFilas(hoja('movimientos'), movimientos);
     if (cambio) t.hoja.getRange(2, 8, captura.length, 3).setValues(captura);
     repararFormulasExistencias();
+    return r;
+  });
+}
+
+// ===========================================================================
+// Bodega y traspasos
+// ===========================================================================
+//
+// Pestañas: Bodega (existencias y mínimos), Movimientos bodega (lo que las
+// mueve), Traspasos (lo que pasa de la bodega a la tienda) y Equivalencias
+// (cuánto material de bodega lleva cada pieza de la tienda). Es independiente
+// de Existencias y Movimientos: la tablet nunca las ve.
+//
+// Existencia de bodega = suma de Movimientos bodega, igual que en la tienda:
+// Entrada suma, Conteo registra un ajuste y Traspaso resta. Un traspaso
+// escribe sus dos mitades (resta en bodega, suma en tienda) en la misma
+// corrida, bajo el mismo candado.
+
+/**
+ * Lo que trae una hoja nueva en Equivalencias y las unidades con que se da de
+ * alta cada material en Bodega. Es lo que Irving describió el 2026-12-10. Lo
+ * que dice «escribe…» queda vacío a propósito: el traspaso avisa que falta, en
+ * vez de adivinar. Las ceras no llevan renglón: se pasan igual (kg → kg).
+ */
+var BODEGA_INICIAL = (function () {
+  var unidades = {};
+  var equivalencias = [];
+  var material = function (nombre, unidad) { unidades[normalizar(nombre)] = unidad; };
+
+  // Aromas: llegan en cuartos de 250 ml y se envasan en 30 ml y en cuarto.
+  [['Aromas 30 ml', '30 ml', 'Frasco de 30 ml'], ['Temporada 30 ml', '30 ml', 'Frasco de 30 ml'],
+    ['Aromas ¼ L', '250 ml', 'Frasco de cuarto'], ['Temporada ¼ L', '250 ml', 'Frasco de cuarto']]
+    .forEach(function (a) { equivalencias.push([a[0], '', 'Aroma {producto}', a[1], a[2]]); });
+
+  // Olimpia, estearina, ácido esteárico y protector UV: llegan en kilos, bolsas de 25 g.
+  [['Olimpia 25 g', 'Olimpia', '25 g', 'Llega en kilos'],
+    ['Estearina 25 g', 'Estearina', '25 g', 'Llega en kilos'],
+    ['Ácido esteárico', 'Ácido esteárico', '25 g', 'Llega en kilos'],
+    ['Protector UV 10 g', 'Protector UV', '',
+      'Llega en kilos. Confirma la cantidad: el producto se llama «10 g» y la bolsa se contó de 25 g. Escríbela.']]
+    .forEach(function (e) {
+      equivalencias.push(['Extras', e[0], e[1], e[2], e[3]]);
+      material(e[1], 'kg');
+    });
+
+  // Pigmentos: líquido en cuartos (botecitos de 10 ml); polvo y micas en cuartos de kilo.
+  equivalencias.push(['Pigmentos', 'Pigmento líquido 10 ml', 'Pigmento líquido {variante}', '10 ml', 'Llega en cuartos']);
+  equivalencias.push(['Pigmentos', 'Pigmento líquido negro 10 ml', 'Pigmento líquido negro', '10 ml', 'Llega en cuartos']);
+  equivalencias.push(['Pigmentos', 'Pigmento en polvo 3 g', 'Pigmento en polvo', '3 g', 'Llega en cuartos de kilo']);
+  equivalencias.push(['Pigmentos', 'Pigmento en polvo 10 g', 'Pigmento en polvo', '10 g', 'Llega en cuartos de kilo']);
+  material('Pigmento en polvo', 'g');
+  ['Mica dorada', 'Mica tornasol', 'Mica nude'].forEach(function (m) {
+    equivalencias.push(['Pigmentos', m, m, '3 g', 'Llega en cuartos']);
+    material(m, 'g');
+  });
+
+  // Pabilo: llega en carretes por peso y se vende por metro; ficha botón: llega por peso y se vende en bolsas.
+  var carrete = 'Llega en carretes por peso. Escribe cuánto pesa 1 metro (p. ej. «2 g»).';
+  ['Pabilo #8', 'Pabilo #10', 'Pabilo #11', 'Pabilo #14', 'Pabilo #16', 'Pabilo #18', 'Pabilo #20',
+    'Pabilo #22', 'Pabilo #24', 'Pabilo #26', 'Pabilo #32', 'Mecha de algodón',
+    'Pabilo con alma de plomo #12', 'Pabilo con alma de plomo #18'].forEach(function (a) {
+    equivalencias.push(['Pabilos', a + ' (metro)', a, '', carrete]);
+    material(a, 'kg');
+  });
+  equivalencias.push(['Pabilos', 'Ficha botón', 'Ficha botón', '',
+    'Llega por peso. Escribe cuánto pesa cada bolsa (p. ej. «50 g»).']);
+  material('Ficha botón', 'kg');
+
+  return { unidades: unidades, equivalencias: equivalencias };
+})();
+
+/** true si la hoja ya tiene las cuatro pestañas de la bodega (si no, falta Preparar hoja). */
+function hayBodega() {
+  var libro = SpreadsheetApp.getActiveSpreadsheet();
+  return ['bodega', 'movBodega', 'traspasos', 'equivalencias'].every(function (clave) {
+    return !!libro.getSheetByName(TABLAS[clave].nombre);
+  });
+}
+
+/** Equivalencias de una hoja nueva (solo si la pestaña está vacía: después es de la tienda). */
+function sembrarBodegaInicial() {
+  var h = hoja('equivalencias');
+  if (h.getLastRow() >= 2) return;
+  escribirFilas(h, BODEGA_INICIAL.equivalencias.map(function (f) {
+    return f.map(function (v) { return celda(v); });
+  }));
+}
+
+/** Renglones de Equivalencias (sin los vacíos). */
+function leerEquivalencias() {
+  var reglas = [];
+  leerTabla('equivalencias').filas.forEach(function (f, i) {
+    if (!texto(f[0]) && !texto(f[1]) && !texto(f[2]) && texto(f[3]) === '') return;
+    reglas.push({ fila: i + 2, categoria: texto(f[0]), producto: texto(f[1]), articulo: texto(f[2]), cantidad: f[3] });
+  });
+  return reglas;
+}
+
+function variantesDe(p) {
+  return p.variantes && p.variantes.length ? p.variantes : [''];
+}
+
+/** «Aroma {producto}» → «Aroma Lavanda». Vacío: el nombre del producto (con su variante, si tiene). */
+function nombreDeBodega(plantilla, p, variante) {
+  var t = texto(plantilla) || '{producto}' + (variante ? ' {variante}' : '');
+  return texto(t.replace(/\{producto\}/gi, p.nombre).replace(/\{variante\}/gi, variante));
+}
+
+/**
+ * De dónde sale y cuánto gasta de la bodega una pieza (o un kg, o un metro)
+ * de este producto. Regresa null si no hay equivalencia, o
+ *   { articulo, cantidad: { cantidad, unidad } | null, error?, fila?, automatica?, unidadTienda? }.
+ * Gana el renglón del producto sobre el de su categoría. Sin renglón, un
+ * artículo que la tienda cuenta en kg o g (las ceras) sale de la bodega con el
+ * mismo nombre y la misma medida.
+ */
+function reglaDeBodega(p, variante, reglas, catalogo, unidades) {
+  var categoria = normalizar(catalogo.nombreCategoria[p.categoriaId]);
+  var nombre = normalizar(p.nombre);
+  var regla = null;
+  reglas.forEach(function (r) {
+    if (r.producto && normalizar(r.producto) === nombre && (!r.categoria || normalizar(r.categoria) === categoria)) {
+      regla = r;
+    }
+  });
+  if (!regla) {
+    reglas.forEach(function (r) {
+      if (!r.producto && r.categoria && normalizar(r.categoria) === categoria) regla = r;
+    });
+  }
+  if (!regla) {
+    var u = unidades[claveExistencia(p.articulo || p.id, variante)];
+    if (p.articulo && MEDIDAS[u]) {
+      return { articulo: p.articulo, cantidad: { cantidad: 1, unidad: u }, automatica: true, unidadTienda: u };
+    }
+    return null;
+  }
+
+  var r = { articulo: nombreDeBodega(regla.articulo, p, variante), cantidad: null, fila: regla.fila };
+  var leida = leerMedida(regla.cantidad);
+  var donde = ' (pestaña Equivalencias, renglón ' + regla.fila + ')';
+  if (!leida) r.error = 'falta la «Cantidad por pieza» de «' + p.nombre + '»' + donde;
+  else if (isNaN(leida.cantidad) || leida.cantidad <= 0) {
+    r.error = 'la «Cantidad por pieza» de «' + p.nombre + '» no se entiende: escribe algo como «30 ml» o «3 g»' + donde;
+  } else if (!leida.unidad) {
+    r.error = 'la «Cantidad por pieza» de «' + p.nombre + '» necesita unidad, p. ej. «30 ml» o «3 g»' + donde;
+  } else r.cantidad = leida;
+  return r;
+}
+
+/** Unidad con la que se da de alta en Bodega un material nuevo. */
+function unidadInicialDeBodega(r) {
+  var inicial = BODEGA_INICIAL.unidades[normalizar(r.articulo)];
+  if (inicial) return inicial;
+  if (r.automatica) return r.unidadTienda;
+  if (r.cantidad && MEDIDAS[r.cantidad.unidad]) return UNIDAD_DE_BODEGA_POR_FAMILIA[MEDIDAS[r.cantidad.unidad].familia];
+  return UNIDAD_POR_DEFECTO;
+}
+
+/** Unidad de un renglón de Bodega: g, kg, ml, l, lo que diga (pieza, m…) o pieza. */
+function unidadDeBodega(valor) {
+  return unidadDeMedida(valor) || texto(valor) || UNIDAD_POR_DEFECTO;
+}
+
+/** Fórmulas de Existencia (columna C) y Estado (columna E) del renglón r de Bodega. */
+function formulasDeBodega(r) {
+  var movs = "'" + TABLAS.movBodega.nombre + "'";
+  return {
+    existencia: '=SUMIF(' + movs + '!D:D;A' + r + ';' + movs + '!E:E)',
+    estado: '=IF(C' + r + '<0;"Falta registrar";IF(D' + r + '="";"";IF(C' + r + '<=D' + r + ';"Reabastecer";"")))',
+  };
+}
+
+/**
+ * Da de alta en Bodega los materiales que salen de las Equivalencias (y las
+ * ceras) y todavía no tienen renglón. No toca los que ya existen ni los que
+ * alguien agregó a mano.
+ */
+function asegurarBodega(catalogo) {
+  var h = hoja('bodega');
+  var existentes = {};
+  leerTabla('bodega').filas.forEach(function (f) {
+    if (texto(f[0])) existentes[normalizar(f[0])] = true;
+  });
+  var reglas = leerEquivalencias();
+  var unidades = unidadesPorClave();
+
+  var nuevas = [];
+  catalogo.productos.forEach(function (p) {
+    variantesDe(p).forEach(function (v) {
+      var r = reglaDeBodega(p, v, reglas, catalogo, unidades);
+      if (!r || !texto(r.articulo)) return;
+      var clave = normalizar(r.articulo);
+      if (existentes[clave]) return;
+      existentes[clave] = true;
+      nuevas.push([r.articulo, unidadInicialDeBodega(r)]);
+    });
+  });
+
+  if (nuevas.length) {
+    var primera = h.getLastRow() + 1;
+    escribirFilas(h, nuevas.map(function (n, i) {
+      var f = formulasDeBodega(primera + i);
+      return [celda(n[0]), n[1], f.existencia, '', f.estado, '', '', ''];
+    }));
+  }
+  repararFormulasBodega();
+  return nuevas.length;
+}
+
+/** Catálogo al día, Existencias y Bodega con todos sus renglones. */
+function prepararBodegaDelCatalogo() {
+  var catalogo = construirCatalogo();
+  asegurarExistencias(catalogo);
+  asegurarBodega(catalogo);
+  return catalogo;
+}
+
+/** Como repararFormulasExistencias, para los renglones de Bodega que tienen artículo. */
+function repararFormulasBodega() {
+  var h = hoja('bodega');
+  var n = h.getLastRow() - 1;
+  if (n < 1) return 0;
+  var rango = h.getRange(2, 1, n, 5); // A:E
+  var formulas = rango.getFormulas();
+  var valores = rango.getValues();
+  var malas = 0;
+  for (var i = 0; i < n; i++) {
+    if (!texto(valores[i][0])) continue;
+    var f = formulasDeBodega(i + 2);
+    var bien = mismaFormula(formulas[i][2], f.existencia) && typeof valores[i][2] === 'number' &&
+      mismaFormula(formulas[i][4], f.estado) && !esError(valores[i][4]);
+    if (bien) continue;
+    malas++;
+    h.getRange(i + 2, 3).setValues([[f.existencia]]);
+    h.getRange(i + 2, 5).setValues([[f.estado]]);
+  }
+  return malas;
+}
+
+/** Existencia de bodega por artículo (sin importar mayúsculas ni acentos). */
+function sumasDeBodega() {
+  var sumas = {};
+  leerTabla('movBodega').filas.forEach(function (f) {
+    var clave = normalizar(f[3]);
+    var cantidad = Number(f[4]);
+    if (!clave || texto(f[4]) === '' || isNaN(cantidad)) return;
+    sumas[clave] = (sumas[clave] || 0) + cantidad;
+  });
+  return sumas;
+}
+
+/**
+ * Como convertirCambiosDeUnidad, para Bodega: si alguien cambió la Unidad de
+ * un artículo (g ↔ kg, ml ↔ l), lo que había y su Mínimo pasan a la unidad
+ * nueva con un ajuste. De peso a volumen no se convierte.
+ */
+function convertirCambiosDeUnidadBodega(ahora) {
+  var sumas = {};
+  var ultima = {};
+  leerTabla('movBodega').filas.forEach(function (f) {
+    var clave = normalizar(f[3]);
+    var cantidad = Number(f[4]);
+    if (!clave || texto(f[4]) === '' || isNaN(cantidad)) return;
+    sumas[clave] = (sumas[clave] || 0) + cantidad;
+    ultima[clave] = unidadDeMedida(f[5]);
+  });
+
+  var filas = [];
+  var t = leerTabla('bodega');
+  t.filas.forEach(function (f, i) {
+    var clave = normalizar(f[0]);
+    var antes = ultima[clave];
+    var ahoraEn = unidadDeMedida(f[1]);
+    if (!clave || !antes || !ahoraEn || antes === ahoraEn) return;
+    var factor = convertirMedida(1, antes, ahoraEn);
+    if (factor === null) return;
+    var total = redondear(sumas[clave] || 0);
+    var convertido = redondear(total * factor);
+    filas.push([Utilities.getUuid(), ahora, 'Ajuste', celda(f[0]), redondear(convertido - total), ahoraEn, 'Hoja',
+      'Cambio de unidad: ' + numeroConMiles(total) + ' ' + antes + ' = ' + numeroConMiles(convertido) + ' ' + ahoraEn]);
+    var minimo = numero(f[3]);
+    if (minimo !== null && !isNaN(minimo)) t.hoja.getRange(i + 2, 4).setValues([[redondear(minimo * factor)]]);
+  });
+  escribirFilas(hoja('movBodega'), filas);
+  return filas.length;
+}
+
+/**
+ * Una Entrada o un Conteo capturado, en la unidad del renglón. Puede traer su
+ * propia unidad («1 kg», «250 ml»): se convierte. null si no hay nada.
+ */
+function cantidadEnUnidad(leida, unidad) {
+  if (!leida) return null;
+  if (isNaN(leida.cantidad)) return { error: 'no se entiende la cantidad (un número, o algo como «250 ml»)' };
+  if (!leida.unidad) return { cantidad: leida.cantidad };
+  var c = convertirMedida(leida.cantidad, leida.unidad, unidad);
+  if (c === null) {
+    return { error: 'la cantidad está en ' + leida.unidad + ' pero este artículo se cuenta en ' + unidad };
+  }
+  return { cantidad: redondear(c) };
+}
+
+/**
+ * Convierte las columnas Entrada y Conteo de Bodega en movimientos y las
+ * limpia. Igual que en la tienda: Entrada suma; Conteo registra el ajuste por
+ * la diferencia (de 0 si no hubo). Nunca toca la existencia de la tienda.
+ */
+function registrarBodega() {
+  return conCandado(function () {
+    var ahora = new Date();
+    prepararBodegaDelCatalogo();
+    var convertidas = convertirCambiosDeUnidadBodega(ahora);
+    var t = leerTabla('bodega');
+    var sumas = sumasDeBodega();
+    var movimientos = [];
+    var errores = [];
+    var r = { entradas: 0, ajustes: 0, sinDiferencia: 0, convertidas: convertidas, errores: errores };
+    var captura = t.filas.map(function (f) { return [f[5], f[6], f[7]]; });
+    var cambio = false;
+
+    t.filas.forEach(function (f, i) {
+      var fila = i + 2;
+      var articulo = texto(f[0]);
+      if (!articulo) return;
+      var leidaEntrada = leerMedida(f[5]);
+      var leidaConteo = leerMedida(f[6]);
+      if (!leidaEntrada && !leidaConteo) return;
+      var mal = function (m) { errores.push({ fila: fila, mensaje: articulo + ': ' + m }); };
+      if (texto(f[1]) === '') return mal('falta la Unidad (g, kg, ml, l, pieza o m)');
+      var unidad = unidadDeBodega(f[1]);
+      var entrada = cantidadEnUnidad(leidaEntrada, unidad);
+      var conteo = cantidadEnUnidad(leidaConteo, unidad);
+      if (entrada && entrada.error) return mal('entrada: ' + entrada.error);
+      if (conteo && conteo.error) return mal('conteo: ' + conteo.error);
+      if (entrada && entrada.cantidad <= 0) return mal('la entrada debe ser mayor a cero');
+      if (conteo && conteo.cantidad < 0) return mal('el conteo no puede ser negativo');
+
+      var clave = normalizar(articulo);
+      var nota = texto(f[7]);
+      var actual = sumas[clave] || 0;
+      var mov = function (tipo, cantidad, notaMov) {
+        return [Utilities.getUuid(), ahora, tipo, celda(articulo), redondear(cantidad), unidad, 'Hoja', celda(notaMov)];
+      };
+      if (entrada) {
+        movimientos.push(mov('Entrada', entrada.cantidad, nota));
+        actual += entrada.cantidad;
+        r.entradas++;
+      }
+      if (conteo) {
+        var diferencia = redondear(conteo.cantidad - actual);
+        movimientos.push(mov('Ajuste', diferencia, 'Conteo: ' + numeroConMiles(conteo.cantidad) + (nota ? ' · ' + nota : '')));
+        if (diferencia !== 0) r.ajustes++;
+        else r.sinDiferencia++;
+      }
+      sumas[clave] = conteo ? conteo.cantidad : actual;
+      captura[i] = ['', '', ''];
+      cambio = true;
+    });
+
+    escribirFilas(hoja('movBodega'), movimientos);
+    if (cambio) t.hoja.getRange(2, 6, captura.length, 3).setValues(captura);
+    repararFormulasBodega();
+    return r;
+  });
+}
+
+/**
+ * Busca en el catálogo el producto (o artículo, p. ej. «Soya APF») de un
+ * traspaso. Regresa { p, variante, clave } (clave = renglón de Existencias de
+ * la tienda) o { error }.
+ */
+function buscarProductoDeTraspaso(nombreBuscado, categoriaBuscada, varianteBuscada, catalogo) {
+  var nombre = normalizar(nombreBuscado);
+  var categoria = normalizar(categoriaBuscada);
+  var variante = normalizar(varianteBuscada);
+  var candidatos = catalogo.productos.filter(function (p) {
+    if (categoria && normalizar(catalogo.nombreCategoria[p.categoriaId]) !== categoria) return false;
+    return normalizar(p.nombre) === nombre || (p.articulo && normalizar(p.articulo) === nombre);
+  });
+  if (!candidatos.length) {
+    return { error: 'no encontré el producto «' + texto(nombreBuscado) + '»' +
+      (categoria ? ' en la categoría «' + texto(categoriaBuscada) + '»' : '') + ' (o está inactivo)' };
+  }
+
+  var resueltos = [];
+  var vistos = {};
+  var faltaVariante = null;
+  var sinVariante = null;
+  candidatos.forEach(function (p) {
+    var v = '';
+    if (p.variantes && p.variantes.length) {
+      if (!variante) return (faltaVariante = faltaVariante || p);
+      v = p.variantes.filter(function (x) { return normalizar(x) === variante; })[0];
+      if (!v) return (sinVariante = sinVariante || p);
+    } else if (variante) {
+      return (sinVariante = sinVariante || p);
+    }
+    var clave = claveExistencia(p.articulo || p.id, v);
+    if (vistos[clave]) return;
+    vistos[clave] = true;
+    resueltos.push({ p: p, variante: v, clave: clave });
+  });
+
+  if (!resueltos.length) {
+    if (faltaVariante) return { error: '«' + faltaVariante.nombre + '» tiene variantes: escribe cuál (' + faltaVariante.variantes.join(', ') + ')' };
+    if (sinVariante && sinVariante.variantes && sinVariante.variantes.length) {
+      return { error: '«' + sinVariante.nombre + '» no tiene la variante «' + texto(varianteBuscada) + '» (' + sinVariante.variantes.join(', ') + ')' };
+    }
+    return { error: '«' + candidatos[0].nombre + '» no tiene variantes: deja la Variante vacía' };
+  }
+  if (resueltos.length > 1) {
+    return { error: 'hay ' + resueltos.length + ' productos llamados «' + texto(nombreBuscado) + '»: escribe también la Categoría' };
+  }
+  return resueltos[0];
+}
+
+/**
+ * Registra los renglones de Traspasos que aún no se registran: resta de la
+ * bodega lo que gastan las piezas y suma las piezas en la tienda (Movimientos),
+ * las dos mitades en la misma corrida. «Registrado» no se vuelve a tocar; un
+ * renglón con error se queda con «No se registró: …» y se reintenta.
+ */
+function registrarTraspasos() {
+  return conCandado(function () {
+    var ahora = new Date();
+    var r = { registrados: 0, negativos: [], errores: [] };
+    var t = leerTabla('traspasos');
+    var pendientes = [];
+    t.filas.forEach(function (f, i) {
+      if (/^registrado/i.test(texto(f[5]))) return;
+      if (texto(f[1]) === '' && texto(f[3]) === '') return; // renglón vacío (o solo una nota)
+      pendientes.push(i);
+    });
+    if (!pendientes.length) return r;
+
+    var catalogo = prepararBodegaDelCatalogo();
+    // Si cambiaron una Unidad (tienda o bodega), primero se convierte lo que había.
+    convertirCambiosDeUnidad(ahora);
+    convertirCambiosDeUnidadBodega(ahora);
+
+    var unidades = unidadesPorClave();
+    var renglonesDeTienda = {};
+    leerTabla('existencias').filas.forEach(function (f) {
+      renglonesDeTienda[texto(f[0])] = { articulo: texto(f[1]), variante: texto(f[2]) };
+    });
+    var bodega = {};
+    leerTabla('bodega').filas.forEach(function (f) {
+      if (texto(f[0])) bodega[normalizar(f[0])] = { articulo: texto(f[0]), unidad: unidadDeBodega(f[1]) };
+    });
+    var sumas = sumasDeBodega();
+    var reglas = leerEquivalencias();
+    var movsTienda = [];
+    var movsBodega = [];
+
+    pendientes.forEach(function (i) {
+      var f = t.filas[i];
+      var fila = i + 2;
+      var mal = function (m) {
+        r.errores.push({ fila: fila, mensaje: m });
+        t.hoja.getRange(fila, 6).setValues([['No se registró: ' + m]]);
+      };
+
+      if (texto(f[1]) === '') return mal('falta el Producto');
+      var cantidad = numero(f[3]);
+      if (cantidad === null) return mal('falta la Cantidad');
+      if (isNaN(cantidad) || cantidad <= 0) return mal('la Cantidad debe ser un número mayor a cero');
+      cantidad = redondear(cantidad);
+
+      var hallado = buscarProductoDeTraspaso(f[1], f[0], f[2], catalogo);
+      if (hallado.error) return mal(hallado.error);
+      var p = hallado.p;
+      var etiqueta = p.nombre + (hallado.variante ? ' · ' + hallado.variante : '');
+
+      var regla = reglaDeBodega(p, hallado.variante, reglas, catalogo, unidades);
+      if (!regla) {
+        return mal('no hay equivalencia para «' + etiqueta + '»: agrégala en la pestaña Equivalencias');
+      }
+      if (regla.error) return mal(regla.error);
+      var origen = bodega[normalizar(regla.articulo)];
+      if (!origen) return mal('«' + regla.articulo + '» no está en la pestaña Bodega: agrégalo (Artículo y Unidad)');
+
+      var gasto = convertirMedida(cantidad * regla.cantidad.cantidad, regla.cantidad.unidad, origen.unidad);
+      if (gasto === null) {
+        return mal('«' + origen.articulo + '» se cuenta en ' + origen.unidad + ' pero su equivalencia está en ' +
+          regla.cantidad.unidad + ': no se pueden mezclar peso y volumen');
+      }
+      gasto = redondear(gasto);
+      if (gasto <= 0) {
+        return mal('el gasto de «' + origen.articulo + '» es demasiado chico para ' + origen.unidad +
+          ': cuéntalo en una unidad más chica (p. ej. g en vez de kg)');
+      }
+
+      var id = Utilities.getUuid();
+      var nota = texto(f[4]);
+      var detalle = numeroConMiles(cantidad) + ' × ' + etiqueta + (nota ? ' · ' + nota : '');
+      var propia = renglonesDeTienda[hallado.clave] || { articulo: p.articulo || p.nombre, variante: hallado.variante };
+      movsBodega.push([id + '-bodega', ahora, 'Traspaso', celda(origen.articulo), -gasto, origen.unidad, 'Tienda',
+        celda('A tienda: ' + detalle)]);
+      movsTienda.push([id, ahora, 'Traspaso', celda(hallado.clave), celda(propia.articulo), celda(propia.variante),
+        cantidad, unidades[hallado.clave] || UNIDAD_POR_DEFECTO, 'Bodega', celda(nota)]);
+
+      var clave = normalizar(origen.articulo);
+      sumas[clave] = redondear((sumas[clave] || 0) - gasto);
+      var estado = 'Registrado: bodega -' + numeroConMiles(gasto) + ' ' + origen.unidad;
+      if (sumas[clave] < 0) {
+        estado += ' (quedó en ' + numeroConMiles(sumas[clave]) + ': falta una entrada o un conteo)';
+        if (r.negativos.indexOf(origen.articulo) < 0) r.negativos.push(origen.articulo);
+      }
+      t.hoja.getRange(fila, 6, 1, 3).setValues([[estado, ahora, id]]);
+      r.registrados++;
+    });
+
+    escribirFilas(hoja('movBodega'), movsBodega);
+    escribirFilas(hoja('movimientos'), movsTienda);
+    repararFormulasExistencias();
+    repararFormulasBodega();
     return r;
   });
 }
