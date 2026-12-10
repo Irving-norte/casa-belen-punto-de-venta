@@ -28,6 +28,10 @@
  *    Equivalencias. La tablet nunca las ve. Un traspaso resta de la bodega y
  *    suma en la tienda (Movimientos) en un solo paso; la pestaña Equivalencias
  *    dice cuánto material de bodega lleva cada pieza (30 ml, 3 g…).
+ *  - La casilla (☐) del encabezado de Existencias, Bodega y Traspasos hace lo
+ *    mismo que el menú «Registrar entradas, conteos y traspasos», para usarla
+ *    desde el celular (donde los menús no aparecen). Necesita un disparador
+ *    instalable: Casa Belén → Activar casilla de registro, una vez desde la PC.
  */
 
 var VERSION_PROTOCOLO = 1;
@@ -36,7 +40,7 @@ var VERSION_PROTOCOLO = 1;
  * muestra: si no es la que se acaba de pegar, falta publicar una Nueva
  * versión en la implementación que usa la tablet. Cámbiala en cada cambio.
  */
-var REVISION_SCRIPT = '2026-12-10 · bodega';
+var REVISION_SCRIPT = '2026-12-10 · casilla';
 
 var URL_APP = {
   produccion: 'https://irving-norte.github.io/casa-belen-punto-de-venta/',
@@ -77,6 +81,8 @@ var PROP = {
   clave: 'CLAVE_TABLET',
   urlScript: 'URL_SCRIPT',
   ultimaSincronizacion: 'ULTIMA_SINCRONIZACION',
+  confirmarConteos: 'CASILLA_CONFIRMAR_CONTEOS',
+  ultimaCasilla: 'CASILLA_ULTIMO_REGISTRO',
 };
 
 var TABLAS = {
@@ -171,6 +177,7 @@ function onOpen() {
     .addItem('Cambiar clave de la tablet', 'menuCambiarClave')
     .addItem('Cambiar dirección del script', 'menuCambiarUrlScript')
     .addSeparator()
+    .addItem('Activar casilla de registro', 'menuActivarCasilla')
     .addItem('Preparar hoja', 'menuPrepararHoja')
     .addToUi();
 }
@@ -210,10 +217,10 @@ function menuRegistrarEntradasYConteos() {
   }
   // Orden: lo que llega a la bodega, lo que pasa a la tienda y, al final, la
   // tienda (un conteo de tienda debe contar también lo recién traspasado).
-  var conBodega = hayBodega();
-  var b = conBodega ? registrarBodega() : null;
-  var tr = conBodega ? registrarTraspasos() : null;
-  var r = registrarEntradasYConteos();
+  var todo = registrarTodo();
+  var b = todo.bodega;
+  var tr = todo.traspasos;
+  var r = todo.tienda;
 
   var partes = [];
   partes.push('TIENDA');
@@ -256,6 +263,214 @@ function menuRegistrarEntradasYConteos() {
     texto += '\n\nNo se registraron (se quedaron en la hoja):\n' + errores.join('\n');
   }
   ui.alert('Entradas, conteos y traspasos', texto, ui.ButtonSet.OK);
+}
+
+/**
+ * Lo mismo que hace el menú, en el orden de siempre: lo que llega a la bodega,
+ * lo que pasa a la tienda y, al final, la tienda (un conteo de tienda debe
+ * contar también lo recién traspasado). Sin bodega preparada, solo la tienda.
+ */
+function registrarTodo() {
+  var conBodega = hayBodega();
+  var bodega = conBodega ? registrarBodega() : null;
+  var traspasos = conBodega ? registrarTraspasos() : null;
+  var tienda = registrarEntradasYConteos();
+  return { conBodega: conBodega, bodega: bodega, traspasos: traspasos, tienda: tienda };
+}
+
+// ===========================================================================
+// Casilla de registro
+// ===========================================================================
+//
+// En el celular los menús de Apps Script no aparecen, pero un disparador
+// instalable de edición sí corre. Cada pestaña de captura (Existencias, Bodega
+// y Traspasos) tiene una casilla en el encabezado, que está congelado y por eso
+// siempre se ve; a su lado, el resultado del último registro (tocando la celda
+// se lee completo). Marcarla hace lo mismo que el menú.
+
+var PESTANAS_CON_CASILLA = ['existencias', 'bodega', 'traspasos'];
+var TEXTO_CASILLA = '☐ Marca la casilla para registrar lo que capturaste (Entrada, Conteo y Traspasos).';
+/** Con conteos de tienda, la primera marca avisa y la segunda (dentro de este tiempo) registra. */
+var ESPERA_CONFIRMACION_MS = 10 * 60 * 1000;
+/** Una segunda marca sin nada nuevo, tan pronto, no borra el resultado bueno que ya se ve. */
+var ESPERA_DOBLE_MARCA_MS = 60 * 1000;
+var ERRORES_VISIBLES_EN_CASILLA = 3;
+
+/** La casilla va justo después de las columnas de la pestaña; el resultado, a su lado. */
+function columnaDeCasilla(clave) {
+  return TABLAS[clave].columnas.length + 1;
+}
+
+function claveDeCasilla(nombrePestana, columna) {
+  for (var i = 0; i < PESTANAS_CON_CASILLA.length; i++) {
+    var clave = PESTANAS_CON_CASILLA[i];
+    if (TABLAS[clave].nombre === nombrePestana && columnaDeCasilla(clave) === columna) return clave;
+  }
+  return '';
+}
+
+/** Pone (o repone) las casillas y sus resultados. Se repite sin problema. */
+function darFormatoDeCasillas() {
+  PESTANAS_CON_CASILLA.forEach(function (clave) {
+    var h = hoja(clave);
+    var columna = columnaDeCasilla(clave);
+    var casilla = h.getRange(1, columna);
+    casilla.setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+    casilla.setValue(false);
+    casilla.setBackground('#E3E9DD').setHorizontalAlignment('center');
+    casilla.setNote(
+      'Casilla de registro: márcala para registrar lo capturado, igual que Casa Belén → Registrar entradas, ' +
+        'conteos y traspasos. Sirve desde el celular. Si no pasa nada, falta Casa Belén → Activar casilla de ' +
+        'registro (una vez, desde la PC).',
+    );
+    var resultado = h.getRange(1, columna + 1);
+    if (texto(resultado.getValue()) === '') resultado.setValue(TEXTO_CASILLA);
+    resultado.setFontStyle('italic').setVerticalAlignment('middle');
+    h.setColumnWidth(columna, 48);
+    h.setColumnWidth(columna + 1, 460);
+  });
+}
+
+/** Crea el disparador de edición (una sola vez). */
+function activarCasilla() {
+  var hay = ScriptApp.getProjectTriggers().some(function (t) {
+    return t.getHandlerFunction() === 'alMarcarCasilla';
+  });
+  if (hay) return { nuevo: false };
+  ScriptApp.newTrigger('alMarcarCasilla')
+    .forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet())
+    .onEdit()
+    .create();
+  return { nuevo: true };
+}
+
+function menuActivarCasilla() {
+  var ui = SpreadsheetApp.getUi();
+  if (!entornoDeLaHoja()) return ui.alert('Primero usa Casa Belén → Preparar hoja.');
+  var r = activarCasilla();
+  ui.alert(
+    'Casilla de registro',
+    (r.nuevo ? 'Listo: la casilla ya funciona.' : 'La casilla ya estaba activada.') +
+      '\n\nEstá en el encabezado de Existencias, Bodega y Traspasos (la celda con ☐ después de la última ' +
+      'columna). Escribe Entrada, Conteo o Traspasos y márcala: hace lo mismo que Casa Belén → Registrar ' +
+      'entradas, conteos y traspasos, y en la celda de al lado dice qué se registró.\n\n' +
+      'Si la hoja se copia, el disparador no se copia: hay que volver a activarla.',
+    ui.ButtonSet.OK,
+  );
+}
+
+/**
+ * Disparador instalable de edición. Solo actúa si lo que se editó es UNA
+ * casilla de registro y quedó marcada; la desmarca enseguida, así un doble
+ * toque o un reintento no registran dos veces (además, lo registrado se limpia).
+ */
+function alMarcarCasilla(e) {
+  if (!e || !e.range) return;
+  var r = e.range;
+  if (r.getRow() !== 1 || r.getNumRows() !== 1 || r.getNumColumns() !== 1) return;
+  var h = r.getSheet();
+  if (!claveDeCasilla(h.getName(), r.getColumn())) return;
+  if (r.getValue() !== true) return;
+
+  r.setValue(false);
+  var resultado = h.getRange(1, r.getColumn() + 1);
+  var previo = resultado.getValue();
+  try {
+    if (!entornoDeLaHoja()) {
+      resultado.setValue('⚠ Falta Casa Belén → Preparar hoja (desde la PC).');
+      return;
+    }
+    resultado.setValue('⏳ Registrando…');
+    SpreadsheetApp.flush();
+    var mensaje = registrarDesdeCasilla(new Date());
+    resultado.setValue(mensaje === null ? previo : mensaje);
+  } catch (err) {
+    resultado.setValue('⚠ No se pudo registrar: ' + mensajeDe(err) + ' Lo capturado sigue en la hoja.');
+  }
+}
+
+/**
+ * Registra todo y regresa lo que se escribe junto a la casilla (null = no hay
+ * nada nuevo que decir). Con conteos de tienda pendientes pide una segunda
+ * marca, como el menú pide confirmar: ahí podría ser que una venta de la tablet
+ * aún no suba y se descontara dos veces.
+ */
+function registrarDesdeCasilla(ahora) {
+  var props = PropertiesService.getScriptProperties();
+  if (avisoDeConteo(ahora)) {
+    var pedido = Number(props.getProperty(PROP.confirmarConteos));
+    if (!pedido || ahora.getTime() - pedido > ESPERA_CONFIRMACION_MS) {
+      props.setProperty(PROP.confirmarConteos, String(ahora.getTime()));
+      return avisoCortoDeConteo(ahora);
+    }
+  }
+  props.setProperty(PROP.confirmarConteos, '0');
+
+  var resumen = resumenDeRegistro(registrarTodo(), ahora);
+  var ultima = Number(props.getProperty(PROP.ultimaCasilla));
+  if (resumen.vacio) {
+    if (ultima && ahora.getTime() - ultima < ESPERA_DOBLE_MARCA_MS) return null;
+  } else {
+    props.setProperty(PROP.ultimaCasilla, String(ahora.getTime()));
+  }
+  return resumen.texto;
+}
+
+function avisoCortoDeConteo(ahora) {
+  var ultima = Number(PropertiesService.getScriptProperties().getProperty(PROP.ultimaSincronizacion));
+  var cuando = ultima
+    ? 'La tablet se sincronizó ' + describirMomento(new Date(ultima), ahora) + '.'
+    : 'La tablet aún no se ha sincronizado.';
+  return '⚠ Hay conteos de tienda. ' + cuando + ' Si vendió algo sin subir, espera «Hoja al día» en la ' +
+    'tablet. Para registrar, marca la casilla otra vez en los próximos 10 min (no se registró nada).';
+}
+
+/** Una línea para la celda de al lado de la casilla. */
+function resumenDeRegistro(todo, ahora) {
+  var r = todo.tienda;
+  var b = todo.bodega;
+  var tr = todo.traspasos;
+  var partes = [];
+
+  var tienda = [];
+  if (r.entradas) tienda.push(cuantos(r.entradas, 'entrada', 'entradas'));
+  if (r.ajustes + r.sinDiferencia) tienda.push(cuantos(r.ajustes + r.sinDiferencia, 'conteo', 'conteos'));
+  if (r.convertidas) tienda.push(cuantos(r.convertidas, 'unidad convertida', 'unidades convertidas'));
+  if (tienda.length) partes.push('Tienda: ' + tienda.join(', '));
+
+  if (b) {
+    var bodega = [];
+    if (b.entradas) bodega.push(cuantos(b.entradas, 'entrada', 'entradas'));
+    if (b.ajustes + b.sinDiferencia) bodega.push(cuantos(b.ajustes + b.sinDiferencia, 'conteo', 'conteos'));
+    if (b.convertidas) bodega.push(cuantos(b.convertidas, 'unidad convertida', 'unidades convertidas'));
+    if (bodega.length) partes.push('Bodega: ' + bodega.join(', '));
+  }
+  if (tr && tr.registrados) partes.push(cuantos(tr.registrados, 'traspaso', 'traspasos'));
+
+  var avisos = [];
+  if (tr && tr.negativos.length) avisos.push('Bodega en negativo: ' + tr.negativos.join(', '));
+
+  var errores = r.errores.map(function (e) { return 'Tienda fila ' + e.fila + ': ' + e.mensaje; });
+  if (b) {
+    errores = errores.concat(
+      b.errores.map(function (e) { return 'Bodega fila ' + e.fila + ': ' + e.mensaje; }),
+      tr.errores.map(function (e) { return 'Traspasos fila ' + e.fila + ': ' + e.mensaje; }));
+  }
+
+  var hora = horaCorta(ahora);
+  var vacio = !partes.length && !avisos.length && !errores.length;
+  if (vacio) return { vacio: true, texto: 'Sin nada que registrar · ' + hora };
+
+  var texto = (errores.length || avisos.length ? '⚠ ' : '✔ ') + hora;
+  if (partes.length) texto += ' · Registrado: ' + partes.join(' · ');
+  if (avisos.length) texto += ' · ' + avisos.join(' · ');
+  if (errores.length) {
+    texto += ' · No se registró: ' + errores.slice(0, ERRORES_VISIBLES_EN_CASILLA).join('; ');
+    if (errores.length > ERRORES_VISIBLES_EN_CASILLA) {
+      texto += ' (y ' + (errores.length - ERRORES_VISIBLES_EN_CASILLA) + ' más; el menú de la PC los muestra todos)';
+    }
+  }
+  return { vacio: false, texto: texto };
 }
 
 function menuRevisarProductos() {
@@ -622,6 +837,7 @@ function darFormato(libro) {
       .build(),
   );
   darFormatoDeBodega(categorias);
+  darFormatoDeCasillas();
 }
 
 function darFormatoDeBodega(categorias) {
