@@ -71,7 +71,7 @@ dos cosas:
 
 | Para… | En la hoja |
 |---|---|
-| Registrar mercancía que llegó | Existencias → columna **Entrada** → Casa Belén → Registrar entradas, conteos y traspasos |
+| Registrar mercancía que llegó | Existencias → columna **Entrada** → Casa Belén → Registrar entradas, conteos y traspasos (o la **casilla ☐**, desde el celular: ver «Casilla de registro») |
 | Corregir con un conteo físico | Existencias → columna **Conteo** → Casa Belén → Registrar entradas, conteos y traspasos (registra la diferencia como ajuste). Antes de registrar, la hoja dice cuándo sincronizó la tablet por última vez. |
 | Cambiar un precio o un nombre | Productos → edita la celda. La tablet lo recibe en su siguiente sincronización (o con «Sincronizar ahora»). |
 | Agregar un producto | Productos → renglón nuevo con Categoría, Nombre y precio; deja el **ID vacío** (lo pone el script). |
@@ -190,6 +190,30 @@ faltan ventas por llegar, o «No se envió: …» si el correo falló (no reinte
 solo: se manda desde la tablet con **Enviar reporte**). Los cortes de antes de
 esta versión no se mandan solos. Google permite unos 100 correos al día con
 una cuenta normal de Gmail; el reporte usa uno por corte.
+## Casilla de registro (desde el celular o la tablet)
+
+Los menús de Apps Script **no aparecen en la app de Google Sheets del celular**.
+Para registrar sin la PC, Existencias, Bodega y Traspasos tienen una **casilla
+☐ en el encabezado** (la celda justo después de la última columna; el
+encabezado está congelado, así que siempre se ve). A su lado dice qué se
+registró en la última vez; tocando esa celda se lee completa.
+
+1. **Una sola vez, desde la PC:** Casa Belén → **Activar casilla de registro**.
+   Crea el disparador de edición y Google pide un permiso nuevo (marca todos).
+   Si la hoja se copia, el disparador no se copia: hay que activarla otra vez.
+2. Escribe Entrada, Conteo o Traspasos (en la hoja del celular) y **marca la
+   casilla**: hace lo mismo que Casa Belén → Registrar entradas, conteos y
+   traspasos, en el mismo orden (bodega, traspasos, tienda). La casilla se
+   desmarca sola; lo registrado se limpia; lo que no se pudo registrar se queda
+   en la hoja y el resultado dice qué corregir (los primeros 3; el menú de la PC
+   los muestra todos).
+3. **Con conteos de tienda** la primera marca **solo avisa** (cuándo sincronizó
+   la tablet por última vez) y no registra nada; la segunda marca, dentro de 10
+   minutos, sí registra. Es la misma confirmación que pide el menú: una venta
+   de la tablet que aún no sube se descontaría dos veces.
+4. Un doble toque no registra dos veces. Si el celular no dispara el
+   disparador, el menú de la PC sigue haciendo lo mismo.
+
 ## Actualizar el script
 
 Cuando cambie `Codigo.gs` en el repo:
@@ -233,7 +257,7 @@ una hoja que ya está en uso no hace falta actualizarlo.
 
 El repo [casa-belen-punto-de-venta-qa](https://github.com/Irving-norte/casa-belen-punto-de-venta-qa)
 corre este mismo script sobre una hoja simulada (sin Google): módulos
-`tests/hoja` (el script solo, con la bodega) y `tests/sincronizacion` (la app y el script
+`tests/hoja` (el script solo, con la bodega y la casilla) y `tests/sincronizacion` (la app y el script
 juntos) y `tests/reporte` (el reporte por correo visto desde la tablet), con
 un correo simulado: ninguna prueba manda correos. La instalación real en una
 hoja de pruebas de Google es el caso manual MA-02, y el correo real, MA-03.

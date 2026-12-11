@@ -49,6 +49,9 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   y Equivalencias. Un traspaso resta de la bodega y suma en la tienda en un
   solo paso, con la equivalencia de cada pieza (30 ml, 3 g, 25 g…). Detalle en
   `apps-script/README.md`.
+- **Casilla de registro** en la hoja (Existencias, Bodega y Traspasos): registra
+  entradas, conteos y traspasos desde el celular, donde el menú no aparece.
+  Se activa una vez desde la PC (Casa Belén → Activar casilla de registro).
 - **Vinculación** con un enlace que genera la hoja (Casa Belén → Vincular
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin
