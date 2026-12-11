@@ -63,23 +63,23 @@ export default function Vender() {
     <div className="grid h-full grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_360px] md:grid-rows-1">
       {/* ---------- Catálogo ---------- */}
       <section className="flex min-h-0 min-w-0 flex-col">
-        <div className="shrink-0 space-y-3 p-4 pb-2">
+        <div className="shrink-0 space-y-3 p-4 pb-2 corto:space-y-2 corto:p-3 corto:pb-1">
           <input
             type="search"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar producto…"
-            className={campoTexto}
+            className={`${campoTexto} corto:py-2`}
           />
           {!busqueda && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 corto:flex-nowrap corto:overflow-x-auto corto:pb-1 corto:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] corto:[scrollbar-width:none]">
               {categorias.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => setCategoriaId(c.id)}
                   aria-pressed={c.id === categoriaId}
-                  className={'rounded-full px-3.5 py-1.5 text-sm ' + opcion(c.id === categoriaId)}
+                  className={'shrink-0 rounded-full px-3.5 py-1.5 text-sm corto:whitespace-nowrap ' + opcion(c.id === categoriaId)}
                 >
                   {c.nombre}
                 </button>
@@ -88,7 +88,7 @@ export default function Vender() {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 pt-2">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 pt-2 corto:p-3 corto:pt-1">
           {visibles.length === 0 ? (
             <p className="py-10 text-center text-barro">No hay productos que coincidan.</p>
           ) : (
@@ -100,7 +100,7 @@ export default function Vender() {
                   data-testid="producto"
                   data-producto-id={p.id}
                   onClick={() => tocarProducto(p)}
-                  className="flex min-h-24 flex-col justify-between rounded-xl border border-linea bg-vela p-3 text-left text-espresso hover:border-terracota-500 active:border-terracota-500 active:bg-terracota-50"
+                  className="flex min-h-24 flex-col justify-between rounded-xl corto:min-h-20 border border-linea bg-vela p-3 text-left text-espresso hover:border-terracota-500 active:border-terracota-500 active:bg-terracota-50"
                 >
                   <span className="text-sm leading-snug" data-testid="producto-nombre">
                     {p.nombre}
@@ -267,7 +267,7 @@ function Carrito({ existencias }: { existencias: Existencias | null }) {
 
   return (
     <aside className="flex min-h-0 flex-col border-t border-linea bg-vela md:border-l md:border-t-0">
-      <div className="shrink-0 border-b border-linea p-4">
+      <div className="shrink-0 border-b border-linea p-4 corto:p-2">
         <div className="grid grid-cols-2 rounded-xl bg-manteca p-1" role="radiogroup" aria-label="Tipo de cliente">
           {(['general', 'alumno'] as const).map((tipo) => (
             <button
@@ -289,48 +289,37 @@ function Carrito({ existencias }: { existencias: Existencias | null }) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 corto:px-3 corto:py-2">
         {venta.lineas.length === 0 ? (
           <p className="py-10 text-center text-sm text-barro">Toca un producto para agregarlo.</p>
         ) : (
-          <ul className="space-y-3">
+          <ul className="space-y-3 corto:space-y-2">
             {venta.lineas.map((l, i) => (
               <li
                 key={`${l.productoId}-${l.variante ?? ''}-${l.precioUnitario}`}
                 data-testid="linea-carrito"
                 data-producto-id={l.productoId}
                 data-variante={l.variante ?? ''}
-                className="border-b border-linea pb-3"
+                className="border-b border-linea pb-3 corto:pb-2"
               >
                 <div className="flex justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm leading-snug" data-testid="linea-nombre">
-                      {l.nombre}
-                      {l.variante && <span className="text-barro"> · {l.variante}</span>}
-                    </p>
-                    <p className="mt-0.5 flex items-center text-xs text-barro">
-                      <span data-testid="linea-precio-unitario">{formatear(l.precioUnitario)}</span>&nbsp;c/u
-                      {l.fueraDeRango && (
-                        <span className={`ml-2 ${etiquetaAviso}`} data-testid="linea-fuera-de-rango">
-                          Fuera de rango
-                        </span>
-                      )}
-                    </p>
-                    {faltan.has(i) && (
-                      <p className="mt-1">
-                        <span className={etiquetaAviso} data-testid="linea-sin-existencia">
-                          {faltan.get(i)!.cantidad <= 0
-                            ? 'Sin existencias según la hoja'
-                            : `Según la hoja solo quedan ${formatearCantidad(faltan.get(i)!)}`}
-                        </span>
-                      </p>
-                    )}
-                  </div>
+                  <p className="min-w-0 text-sm leading-snug" data-testid="linea-nombre">
+                    {l.nombre}
+                    {l.variante && <span className="text-barro"> · {l.variante}</span>}
+                  </p>
                   <p className="shrink-0 text-sm font-semibold tabular-nums" data-testid="linea-subtotal">
                     {formatear(subtotal(l))}
                   </p>
                 </div>
-                <div className="mt-2 flex items-center gap-2">
+                <div className="mt-1 flex items-center gap-2">
+                  <p className="flex min-w-0 flex-1 items-center text-xs text-barro">
+                    <span data-testid="linea-precio-unitario">{formatear(l.precioUnitario)}</span>&nbsp;c/u
+                    {l.fueraDeRango && (
+                      <span className={`ml-2 ${etiquetaAviso}`} data-testid="linea-fuera-de-rango">
+                        Fuera de rango
+                      </span>
+                    )}
+                  </p>
                   <button
                     type="button"
                     aria-label={`Quitar uno de ${l.nombre}`}
@@ -350,26 +339,31 @@ function Carrito({ existencias }: { existencias: Existencias | null }) {
                   >
                     +
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => venta.quitarLinea(i)}
-                    className={`ml-auto ${enlacePeligro}`}
-                  >
+                  <button type="button" onClick={() => venta.quitarLinea(i)} className={enlacePeligro}>
                     Quitar
                   </button>
                 </div>
+                {faltan.has(i) && (
+                  <p className="mt-1">
+                    <span className={etiquetaAviso} data-testid="linea-sin-existencia">
+                      {faltan.get(i)!.cantidad <= 0
+                        ? 'Sin existencias según la hoja'
+                        : `Según la hoja solo quedan ${formatearCantidad(faltan.get(i)!)}`}
+                    </span>
+                  </p>
+                )}
               </li>
             ))}
           </ul>
         )}
       </div>
 
-      <div className="shrink-0 space-y-3 border-t border-linea p-4">
+      <div className="shrink-0 space-y-3 border-t border-linea p-4 corto:space-y-2 corto:p-3">
         <div className="flex items-baseline justify-between">
           <span className="text-sm text-barro">
             Total · {piezasDe(venta.lineas)} {piezasDe(venta.lineas) === 1 ? 'pieza' : 'piezas'}
           </span>
-          <span className="text-3xl font-semibold tabular-nums" data-testid="total-venta">
+          <span className="text-3xl font-semibold tabular-nums corto:text-2xl" data-testid="total-venta">
             {formatear(venta.total)}
           </span>
         </div>
@@ -377,12 +371,12 @@ function Carrito({ existencias }: { existencias: Existencias | null }) {
           type="button"
           disabled={venta.lineas.length === 0}
           onClick={() => navegar('/cobrar')}
-          className={`${botonPrimario} w-full text-lg`}
+          className={`${botonPrimario} w-full text-lg corto:py-3`}
         >
           Cobrar
         </button>
         {venta.lineas.length > 0 && (
-          <button type="button" onClick={() => setConfirmarVaciar(true)} className={`w-full ${botonTerciario}`}>
+          <button type="button" onClick={() => setConfirmarVaciar(true)} className={`w-full ${botonTerciario} corto:py-1`}>
             Vaciar venta
           </button>
         )}

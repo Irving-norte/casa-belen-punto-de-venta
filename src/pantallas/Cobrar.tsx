@@ -94,7 +94,7 @@ export default function Cobrar() {
       : [{ texto: 'Lo que falta', valor: String(falta / 100) }]
 
   return (
-    <div className="mx-auto grid h-full max-w-6xl gap-4 overflow-y-auto p-4 md:grid-cols-[1fr_420px]">
+    <div className="mx-auto grid h-full max-w-6xl gap-4 overflow-y-auto p-4 corto:gap-3 corto:p-3 md:grid-cols-[1fr_420px] corto:md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       {/* ---------- Resumen ---------- */}
       <section className={`${tarjeta} flex min-h-0 flex-col`}>
         <div className="mb-3 flex items-center justify-between">
@@ -140,7 +140,7 @@ export default function Cobrar() {
       </section>
 
       {/* ---------- Pagos ---------- */}
-      <section className={tarjeta}>
+      <section className={`${tarjeta} corto:p-3`}>
         {pagado ? (
           <div className="flex h-full flex-col justify-center gap-5 text-center">
             {cobro.cambio > 0 ? (
@@ -164,7 +164,7 @@ export default function Cobrar() {
             {error && <p className={textoError} role="alert">{error}</p>}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3 corto:space-y-2">
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Forma de pago">
               {FORMAS.map((f) => (
                 <button
@@ -177,7 +177,7 @@ export default function Cobrar() {
                     setMonto('')
                     setError(null)
                   }}
-                  className={'rounded-xl py-3 text-sm ' + opcion(forma === f)}
+                  className={'rounded-xl py-3 text-sm corto:py-2 ' + opcion(forma === f)}
                 >
                   {NOMBRE_FORMA[f]}
                 </button>
@@ -205,7 +205,7 @@ export default function Cobrar() {
 
             {error && <p className={textoError} role="alert">{error}</p>}
 
-            <button type="button" onClick={agregarPago} className={`${botonPrimario} w-full`}>
+            <button type="button" onClick={agregarPago} className={`${botonPrimario} w-full corto:py-3`}>
               Registrar pago en {NOMBRE_FORMA[forma].toLowerCase()}
             </button>
             {cobro.pagos.length > 0 && (

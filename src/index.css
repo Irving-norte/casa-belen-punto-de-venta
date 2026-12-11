@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Pantallas bajitas (la tablet de 8.7" en horizontal): se compacta lo que no cabe.
+   Con más alto no cambia nada. */
+@custom-variant corto (@media (max-height: 640px));
+
 /*
  * Paleta del punto de venta (aprobada 2026-11-18).
  * Lienzo de referencia: https://claude.ai/artifact/3XUhjiga7yN3PwGWwhTgtw
