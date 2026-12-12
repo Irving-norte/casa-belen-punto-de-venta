@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
+import { Modal } from '../componentes/Modal'
 import { TecladoMonto, textoACentavos } from '../componentes/TecladoMonto'
 import {
   botonPrimario,
@@ -32,7 +33,11 @@ const BILLETES = [50, 100, 200, 500, 1000]
 export default function Cobrar() {
   const venta = useVentaEnCurso()
   const navegar = useNavigate()
-  const [cobro, setCobro] = useState<EstadoCobro>({ total: venta.total, pagos: [], cambio: 0 })
+  // Los pagos viven en la venta (no en esta pantalla): al cambiar de pestaña o
+  // recargar no se pierden.
+  const cobro: EstadoCobro = { total: venta.total, pagos: venta.pagos, cambio: venta.cambio }
+  const setCobro = (c: EstadoCobro) => venta.guardarCobro(c.pagos, c.cambio)
+  const [reabriendo, setReabriendo] = useState(false)
   const [forma, setForma] = useState<FormaPago>('efectivo')
   const [monto, setMonto] = useState('')
   const [referencia, setReferencia] = useState('')
@@ -46,9 +51,6 @@ export default function Cobrar() {
   if (terminada) return null
   // Si el carrito está vacío no hay nada que cobrar aquí.
   if (venta.lineas.length === 0) return <Navigate to="/" replace />
-  if (cobro.total !== venta.total) {
-    setCobro({ total: venta.total, pagos: [], cambio: 0 })
-  }
 
   const falta = pendiente(cobro)
   const pagado = estaPagado(cobro)
@@ -65,6 +67,13 @@ export default function Cobrar() {
     }
   }
 
+  // Con pagos registrados la venta está bloqueada: para cambiar productos hay
+  // que reabrirla, lo que cancela esos pagos (con confirmación).
+  function volver() {
+    if (cobro.pagos.length > 0) setReabriendo(true)
+    else navegar('/')
+  }
+
   async function terminar() {
     setGuardando(true)
     try {
@@ -76,7 +85,7 @@ export default function Cobrar() {
       })
       setTerminada(true)
       navegar(`/venta/${guardada.id}`, { replace: true })
-      venta.vaciar()
+      venta.terminarActiva()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar la venta')
       setGuardando(false)
@@ -99,8 +108,8 @@ export default function Cobrar() {
       <section className={`${tarjeta} flex min-h-0 flex-col`}>
         <div className="mb-3 flex items-center justify-between">
           <h1 className="text-lg font-semibold">Cobrar</h1>
-          <button type="button" onClick={() => navegar('/')} className={enlace}>
-            ← Volver a la venta
+          <button type="button" onClick={volver} className={enlace}>
+            {cobro.pagos.length > 0 ? '← Reabrir la venta' : '← Volver a la venta'}
           </button>
         </div>
         {venta.tipoCliente === 'alumno' && (
@@ -213,12 +222,39 @@ export default function Cobrar() {
                 Para pago mixto, registra el siguiente pago con otra forma.
               </p>
             )}
-            <button type="button" onClick={() => navegar('/')} className={`${botonSecundario} w-full md:hidden`}>
-              Volver a la venta
+            <button type="button" onClick={volver} className={`${botonSecundario} w-full md:hidden`}>
+              {cobro.pagos.length > 0 ? 'Reabrir la venta' : 'Volver a la venta'}
             </button>
           </div>
         )}
       </section>
+
+      {reabriendo && (
+        <Modal titulo="¿Reabrir la venta?" onCerrar={() => setReabriendo(false)}>
+          <div className="space-y-3 text-sm">
+            <p>
+              Para cambiar los productos hay que cancelar los {cobro.pagos.length} pago(s) ya registrados. Después
+              se vuelve a cobrar.
+            </p>
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button type="button" className={botonSecundario} onClick={() => setReabriendo(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className={botonPrimario}
+                onClick={() => {
+                  setReabriendo(false)
+                  venta.guardarCobro([], 0)
+                  navegar('/')
+                }}
+              >
+                Sí, reabrir
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }
