@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { Modal } from '../componentes/Modal'
 import { TecladoMonto, textoACentavos } from '../componentes/TecladoMonto'
 import {
@@ -58,6 +58,9 @@ export default function Vender() {
     if (producto.precio.tipo === 'variable') return setCapturandoPrecio(producto)
     venta.agregarProducto(producto)
   }
+
+  // Una venta con pagos solo se ve en su pantalla de cobro (sus productos no cambian).
+  if (venta.pagos.length > 0) return <Navigate to="/cobrar" replace />
 
   return (
     <div className="grid h-full grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_360px] md:grid-rows-1">
@@ -260,10 +263,12 @@ function Carrito({ existencias }: { existencias: Existencias | null }) {
   const { porId } = useCatalogo()
   const navegar = useNavigate()
   const [confirmarVaciar, setConfirmarVaciar] = useState(false)
-  const faltan = useMemo(
-    () => (existencias ? lineasSinExistencia(venta.lineas, existencias, (id) => porId.get(id)) : new Map<number, Existencia>()),
-    [venta.lineas, existencias, porId],
-  )
+  // Lo que piden todas las ventas abiertas cuenta contra la misma existencia.
+  const faltan = useMemo(() => {
+    if (!existencias) return new Map<number, Existencia>()
+    const todas = lineasSinExistencia([...venta.lineas, ...venta.lineasDeOtras], existencias, (id) => porId.get(id))
+    return new Map([...todas].filter(([i]) => i < venta.lineas.length))
+  }, [venta.lineas, venta.lineasDeOtras, existencias, porId])
 
   return (
     <aside className="flex min-h-0 flex-col border-t border-linea bg-vela md:border-l md:border-t-0">

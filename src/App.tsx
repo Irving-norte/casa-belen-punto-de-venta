@@ -1,4 +1,5 @@
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom'
+import { BarraVentas } from './componentes/BarraVentas'
 import AvisoActualizacion from './componentes/AvisoActualizacion'
 import BotonImpresora from './componentes/BotonImpresora'
 import IndicadorHoja from './componentes/IndicadorHoja'
@@ -87,18 +88,32 @@ export default function App() {
               <Route path="*" element={<Apertura />} />
             ) : (
               <>
-                <Route path="/" element={<Vender />} />
-                <Route path="/cobrar" element={<Cobrar />} />
+                <Route element={<LayoutVenta />}>
+                  <Route path="/" element={<Vender />} />
+                  <Route path="/cobrar" element={<Cobrar />} />
+                </Route>
                 <Route path="/venta/:id" element={<Ticket />} />
                 <Route path="/ventas" element={<Ventas caja={caja} />} />
                 <Route path="/gastos" element={<Gastos caja={caja} />} />
                 <Route path="/corte" element={<Corte caja={caja} />} />
-                <Route path="*" element={<Vender />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </>
             )}
           </Routes>
         )}
       </main>
+    </div>
+  )
+}
+
+/** Vender y Cobrar comparten las pestañas de las ventas abiertas. */
+function LayoutVenta() {
+  return (
+    <div className="flex h-full flex-col">
+      <BarraVentas />
+      <div className="min-h-0 flex-1">
+        <Outlet />
+      </div>
     </div>
   )
 }

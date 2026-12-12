@@ -79,17 +79,30 @@ export default function Corte({ caja }: { caja: Caja }) {
           <div className="space-y-3 text-sm">
             <p>Después de cerrar ya no se pueden registrar ventas ni gastos en esta caja.</p>
             <Diferencia diferencia={corte.diferencia} />
-            {ventaEnCurso.lineas.length > 0 && (
-              <p className={mensajeAviso}>
-                Hay una venta sin cobrar con {ventaEnCurso.lineas.length} producto(s). Se conservará
-                para la siguiente caja.
+            {ventaEnCurso.hayVentaCobrandose ? (
+              <p className={textoError} role="alert" data-testid="corte-venta-cobrandose">
+                Hay una venta a medio cobrar (ya tiene pagos registrados). Termínala, o ábrela de nuevo
+                y ciérrala, antes de cerrar la caja.
               </p>
+            ) : (
+              ventaEnCurso.piezasAbiertas > 0 && (
+                <p className={mensajeAviso}>
+                  Hay {ventaEnCurso.ventas.length > 1 ? `${ventaEnCurso.ventas.length} ventas` : 'una venta'} sin
+                  cobrar con {ventaEnCurso.piezasAbiertas} producto(s). Se conservará
+                  {ventaEnCurso.ventas.length > 1 ? 'n' : ''} para la siguiente caja.
+                </p>
+              )
             )}
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button type="button" className={botonSecundario} onClick={() => setConfirmando(false)}>
                 Cancelar
               </button>
-              <button type="button" className={botonPrimario} onClick={cerrar}>
+              <button
+                type="button"
+                className={botonPrimario}
+                disabled={ventaEnCurso.hayVentaCobrandose}
+                onClick={cerrar}
+              >
                 Sí, cerrar
               </button>
             </div>
