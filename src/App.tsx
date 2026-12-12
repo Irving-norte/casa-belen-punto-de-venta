@@ -40,7 +40,7 @@ export default function App() {
           <img src={`${import.meta.env.BASE_URL}icons/marca.png`} alt="" className="h-8 w-auto" />
           <div className="leading-tight">
             <p className="text-[11px] tracking-[0.14em] text-barro max-lg:hidden">CASA BELÉN</p>
-            <p className="text-sm font-medium">Punto de venta</p>
+            <p className="text-sm font-medium max-lg:sr-only">Punto de venta</p>
           </div>
         </div>
 
