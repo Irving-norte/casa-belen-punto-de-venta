@@ -41,7 +41,7 @@ export function opcion(seleccionada: boolean): string {
 
 /** Atajo que llena un valor (billetes, conceptos frecuentes). */
 export const atajo =
-  'rounded-full border border-linea bg-vela px-4 py-2 text-sm text-espresso ' +
+  'rounded-full border border-linea bg-vela px-4 py-2 text-sm text-espresso corto:py-1.5 ' +
   'hover:border-arena hover:bg-manteca active:bg-linea'
 
 export const tarjeta = 'rounded-2xl border border-linea bg-vela p-4'
