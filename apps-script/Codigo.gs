@@ -32,15 +32,27 @@
  *    mismo que el menú «Registrar entradas, conteos y traspasos», para usarla
  *    desde el celular (donde los menús no aparecen). Necesita un disparador
  *    instalable: Casa Belén → Activar casilla de registro, una vez desde la PC.
+ *  - Apartados (pedidos con anticipo): la tablet sube el apartado, sus abonos
+ *    y la venta de la entrega; la hoja los guarda en Apartados y Abonos de
+ *    apartados. «Producción» y «Notas» de Apartados las escribe la dueña en la
+ *    hoja y nunca se pisan. El teléfono del cliente sube solo a Apartados.
  */
 
-var VERSION_PROTOCOLO = 1;
+/**
+ * Versión más nueva del protocolo con la tablet. La hoja acepta también la 1
+ * (la app de antes de los apartados) y contesta con la versión que recibe,
+ * así el script se puede publicar ANTES de actualizar la app.
+ */
+var VERSION_PROTOCOLO = 2;
+var VERSIONES_ACEPTADAS = [1, 2];
+/** Versión de la petición que se está atendiendo (cada llamada a doPost empieza de nuevo). */
+var versionDeLaPeticion = VERSION_PROTOCOLO;
 /**
  * Qué versión del script contesta. Abrir la URL /exec en el navegador la
  * muestra: si no es la que se acaba de pegar, falta publicar una Nueva
  * versión en la implementación que usa la tablet. Cámbiala en cada cambio.
  */
-var REVISION_SCRIPT = '2026-12-10 · casilla';
+var REVISION_SCRIPT = '2026-12-12 · apartados';
 
 var URL_APP = {
   produccion: 'https://irving-norte.github.io/casa-belen-punto-de-venta/',
@@ -105,7 +117,7 @@ var TABLAS = {
   ventas: {
     nombre: 'Ventas',
     columnas: ['ID', 'Folio', 'Fecha', 'Caja', 'Cliente', 'Piezas', 'Total', 'Efectivo', 'Tarjeta',
-      'Transferencia', 'Cambio', 'Subida'],
+      'Transferencia', 'Cambio', 'Subida', 'Anticipo aplicado'],
   },
   detalle: {
     nombre: 'Detalle de ventas',
@@ -121,7 +133,19 @@ var TABLAS = {
     nombre: 'Cortes',
     columnas: ['Caja', 'Apertura', 'Cierre', 'Fondo inicial', 'Ventas', 'Efectivo', 'Tarjeta',
       'Transferencia', 'Total vendido', 'Gastos', 'Efectivo esperado', 'Efectivo contado',
-      'Diferencia', 'Subido', 'Reporte enviado'],
+      'Diferencia', 'Subido', 'Reporte enviado', 'Anticipos efectivo', 'Anticipos tarjeta',
+      'Anticipos transferencia', 'Anticipo aplicado', 'Anticipos retenidos'],
+  },
+  // ---- Apartados (pedidos con anticipo) ----
+  apartados: {
+    nombre: 'Apartados',
+    columnas: ['ID', 'Folio', 'Creado', 'Caja', 'Título', 'Descripción', 'Cliente', 'Teléfono',
+      'Precio acordado', 'Anticipos', 'Saldo', 'Fecha de entrega', 'Estado', 'Entregado', 'Venta',
+      'Motivo de cancelación', 'Subido', 'Producción', 'Notas'],
+  },
+  abonos: {
+    nombre: 'Abonos de apartados',
+    columnas: ['ID', 'Apartado', 'Folio', 'Fecha', 'Caja', 'Forma', 'Monto', 'Referencia', 'Subido'],
   },
   // ---- Bodega (la tablet no la usa) ----
   bodega: {
@@ -152,14 +176,27 @@ var COLUMNA_REPORTE = 14;
 var REPORTE_PENDIENTE = 'Pendiente';
 var REPORTE_FALLO = 'No se envió: ';
 
+/** Columnas de Ventas y Cortes que llegaron con los apartados (base 0). Las hojas viejas las reciben solas. */
+var COLUMNA_ANTICIPO_VENTA = 12;
+var COLUMNA_ANTICIPOS = 15;
+/** Apartados: columnas que escribe la tablet (A:Q) y las dos que escribe la dueña. */
+var COLUMNA_APARTADO_SUBIDO = 16;
+var COLUMNA_PRODUCCION = 17;
+var COLUMNA_NOTAS = 18;
+var ESTADO_APARTADO = { abierto: 'Abierto', entregado: 'Entregado', cancelado: 'Cancelado' };
+var PRODUCCION = { enProduccion: 'En producción', listo: 'Listo' };
+/** Las líneas de la venta de una entrega («Pedido A-0007: …») no son productos de la tienda: no mueven existencias. */
+var PREFIJO_LINEA_PEDIDO = 'apartado:';
+
 /** Orden de las pestañas en la hoja. */
 var ORDEN_TABLAS = ['productos', 'categorias', 'existencias', 'movimientos', 'ventas', 'detalle',
-  'pagos', 'gastos', 'cortes', 'bodega', 'traspasos', 'equivalencias', 'movBodega'];
+  'pagos', 'gastos', 'cortes', 'apartados', 'abonos', 'bodega', 'traspasos', 'equivalencias', 'movBodega'];
 
 /** Pestañas que solo escribe la tablet o el menú: se protegen con advertencia. */
 var TABLAS_AUTOMATICAS = ['movimientos', 'ventas', 'detalle', 'pagos', 'gastos', 'cortes', 'movBodega'];
 
-var FORMAS_PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
+/** «Anticipo» es lo que ya se había pagado de un apartado y se aplica a la venta de la entrega. */
+var FORMAS_PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', anticipo: 'Anticipo' };
 var TIPOS_CLIENTE = { general: 'General', alumno: 'Alumno' };
 
 // ===========================================================================
@@ -599,6 +636,7 @@ function doGet() {
  * hace la consulta previa de CORS que Apps Script no contesta.
  */
 function doPost(e) {
+  versionDeLaPeticion = VERSION_PROTOCOLO;
   var peticion;
   try {
     peticion = JSON.parse((e && e.postData && e.postData.contents) || '');
@@ -615,9 +653,10 @@ function doPost(e) {
 
 function atender(p) {
   if (!p || typeof p !== 'object') return fallo('datos', 'Petición vacía');
-  if (p.version !== VERSION_PROTOCOLO) {
+  if (VERSIONES_ACEPTADAS.indexOf(p.version) === -1) {
     return fallo('version', 'La app y la hoja usan versiones distintas: actualiza el script de la hoja');
   }
+  versionDeLaPeticion = p.version;
   var entorno = entornoDeLaHoja();
   if (!entorno) return fallo('sin-preparar', 'La hoja no está preparada: Casa Belén → Preparar hoja');
   var clave = claveDeLaTablet(false);
@@ -633,7 +672,7 @@ function atender(p) {
 
   var base = {
     ok: true,
-    version: VERSION_PROTOCOLO,
+    version: p.version,
     entorno: entorno,
     hoja: SpreadsheetApp.getActiveSpreadsheet().getName(),
   };
@@ -660,13 +699,19 @@ function sincronizar(datos, base) {
   var ahora = new Date();
   var catalogo = construirCatalogo();
   asegurarExistencias(catalogo);
-  asegurarColumnaReporte();
+  asegurarColumnasNuevas();
   // Antes de descontar ventas: si cambiaron una Unidad (g ↔ kg), lo que ya
   // había pasa a la unidad nueva.
   convertirCambiosDeUnidad(ahora);
   var unidades = unidadesPorClave();
 
   var ventas = registrarVentas(lista(datos.ventas), catalogo, unidades, ahora);
+  // Apartados después de las ventas (la entrega apunta a su venta) y los
+  // abonos después de los apartados (cada abono apunta a su apartado).
+  // (La app de protocolo 1 no sabe de apartados: si mandara algo, no se guarda.)
+  var apartados = registrarApartados(base.version >= 2 ? lista(datos.apartados) : [], ahora);
+  var abonos = registrarAbonos(base.version >= 2 ? lista(datos.abonos) : [], ahora);
+  recalcularApartados(apartados.tocados.concat(abonos.tocados));
   var gastos = registrarGastos(lista(datos.gastos), ahora);
   var cortes = registrarCortes(lista(datos.cajas), ahora);
   // Además de las cajas que acaba de subir, la tablet pregunta por el
@@ -675,7 +720,7 @@ function sincronizar(datos, base) {
   var reportes = procesarReportes(cortes.aceptados.concat(consultados));
   PropertiesService.getScriptProperties().setProperty(PROP.ultimaSincronizacion, String(Date.now()));
 
-  return Object.assign({}, base, {
+  var respuesta = Object.assign({}, base, {
     generadoEn: Date.now(),
     aceptados: { ventas: ventas.aceptados, gastos: gastos.aceptados, cajas: cortes.aceptados },
     rechazados: ventas.rechazados.concat(gastos.rechazados, cortes.rechazados),
@@ -687,6 +732,14 @@ function sincronizar(datos, base) {
     existencias: calcularExistencias(),
     reportes: reportes,
   });
+  // Lo de los apartados solo va a la app que ya lo entiende (protocolo 2).
+  if (base.version >= 2) {
+    respuesta.aceptados.apartados = apartados.aceptados;
+    respuesta.aceptados.abonos = abonos.aceptados;
+    respuesta.rechazados = respuesta.rechazados.concat(apartados.rechazados, abonos.rechazados);
+    respuesta.apartados = produccionDeApartados();
+  }
+  return respuesta;
 }
 
 function respuestaJson(objeto) {
@@ -694,7 +747,7 @@ function respuestaJson(objeto) {
 }
 
 function fallo(error, mensaje) {
-  return { ok: false, version: VERSION_PROTOCOLO, error: error, mensaje: mensaje };
+  return { ok: false, version: versionDeLaPeticion, error: error, mensaje: mensaje };
 }
 
 function conCandado(fn) {
@@ -742,7 +795,7 @@ function prepararHoja(entorno) {
   sembrarCatalogoInicial();
   sembrarBodegaInicial();
   darFormato(libro);
-  asegurarColumnaReporte();
+  asegurarColumnasNuevas();
 
   var catalogo = construirCatalogo();
   asegurarExistencias(catalogo);
@@ -776,12 +829,15 @@ function darFormato(libro) {
     productos: { 'D2:G': FORMATO_DINERO, 'J2:J': '0.###' },
     existencias: { 'E2:F': '#,##0.###', 'H2:I': '#,##0.###' },
     movimientos: { 'B2:B': FORMATO_FECHA, 'G2:G': '#,##0.###' },
-    ventas: { 'C2:C': FORMATO_FECHA, 'G2:K': FORMATO_DINERO, 'L2:L': FORMATO_FECHA },
+    ventas: { 'C2:C': FORMATO_FECHA, 'G2:K': FORMATO_DINERO, 'L2:L': FORMATO_FECHA, 'M2:M': FORMATO_DINERO },
     detalle: { 'C2:C': FORMATO_FECHA, 'I2:J': FORMATO_DINERO },
     pagos: { 'C2:C': FORMATO_FECHA, 'E2:E': FORMATO_DINERO },
     gastos: { 'B2:B': FORMATO_FECHA, 'E2:E': FORMATO_DINERO, 'G2:G': FORMATO_FECHA },
     cortes: { 'B2:C': FORMATO_FECHA, 'D2:D': FORMATO_DINERO, 'F2:K': FORMATO_DINERO,
-      'L2:M': FORMATO_DINERO, 'N2:O': FORMATO_FECHA },
+      'L2:M': FORMATO_DINERO, 'N2:O': FORMATO_FECHA, 'P2:T': FORMATO_DINERO },
+    apartados: { 'C2:C': FORMATO_FECHA, 'I2:K': FORMATO_DINERO, 'L2:L': FORMATO_FECHA, 'N2:N': FORMATO_FECHA,
+      'Q2:Q': FORMATO_FECHA },
+    abonos: { 'D2:D': FORMATO_FECHA, 'G2:G': FORMATO_DINERO, 'I2:I': FORMATO_FECHA },
     bodega: { 'C2:D': '#,##0.###' },
     movBodega: { 'B2:B': FORMATO_FECHA, 'E2:E': '#,##0.###' },
     traspasos: { 'D2:D': '#,##0.###', 'G2:G': FORMATO_FECHA },
@@ -838,6 +894,7 @@ function darFormato(libro) {
   );
   darFormatoDeBodega(categorias);
   darFormatoDeCasillas();
+  darFormatoDeApartados();
 }
 
 function darFormatoDeBodega(categorias) {
@@ -916,6 +973,7 @@ function proteger(libro) {
       .setDescription('La llena la tablet o el menú Casa Belén. Corregir aquí descuadra la hoja.')
       .setWarningOnly(true);
   });
+  protegerApartados();
   var existencias = hoja('existencias');
   if (!existencias.getProtections(SpreadsheetApp.ProtectionType.RANGE).length) {
     existencias.getRange('A:E').protect()
@@ -2012,13 +2070,13 @@ function registrarVentas(ventas, catalogo, unidades, ahora) {
 
     var fecha = new Date(v.creadaEn);
     var cliente = TIPOS_CLIENTE[v.tipoCliente];
-    var porForma = { efectivo: 0, tarjeta: 0, transferencia: 0 };
+    var porForma = { efectivo: 0, tarjeta: 0, transferencia: 0, anticipo: 0 };
     v.pagos.forEach(function (p) { porForma[p.forma] += p.monto; });
     var piezas = v.lineas.reduce(function (s, l) { return s + l.cantidad; }, 0);
 
     filasVentas.push([celda(v.id), v.folio, fecha, celda(v.cajaId), cliente, piezas, pesos(v.total),
       pesos(porForma.efectivo), pesos(porForma.tarjeta), pesos(porForma.transferencia),
-      pesos(v.cambio), ahora]);
+      pesos(v.cambio), ahora, pesos(porForma.anticipo)]);
 
     v.lineas.forEach(function (l, i) {
       filasDetalle.push([celda(v.id), v.folio, fecha, celda(l.productoId), celda(l.nombre),
@@ -2026,6 +2084,8 @@ function registrarVentas(ventas, catalogo, unidades, ahora) {
         l.cantidad, pesos(l.precioUnitario), pesos(l.precioUnitario * l.cantidad), cliente,
         l.precioCapturado ? 'Sí' : 'No', l.fueraDeRango ? 'Sí' : '']);
 
+      // La línea «Pedido A-0007: …» de una entrega no es un producto de la tienda.
+      if (l.productoId.indexOf(PREFIJO_LINEA_PEDIDO) === 0) return;
       var info = catalogo.todos[l.productoId] || { articulo: '', descuenta: 1, nombre: l.nombre };
       var base = info.articulo || l.productoId;
       var clave = claveExistencia(base, l.variante);
@@ -2065,6 +2125,8 @@ function problemaDeVenta(v) {
   var suma = v.lineas.reduce(function (s, l) { return s + l.precioUnitario * l.cantidad; }, 0);
   var abonado = v.pagos.reduce(function (s, p) { return s + p.monto; }, 0);
   if (suma !== v.total || abonado !== v.total) return 'el total no cuadra con productos y pagos';
+  var conAnticipo = v.pagos.some(function (p) { return p.forma === 'anticipo'; });
+  if (conAnticipo && !esId(v.apartadoId)) return 'un pago con anticipo necesita su apartado';
   return '';
 }
 
@@ -2097,10 +2159,15 @@ function registrarCortes(cajas, ahora) {
     var k = c && c.corte;
     var campos = ['numeroVentas', 'ventasEfectivo', 'ventasTarjeta', 'ventasTransferencia', 'totalVentas',
       'gastos', 'efectivoEsperado', 'efectivoContado', 'diferencia'];
+    // Los anticipos de apartados son opcionales (la app de antes no los manda).
+    var camposAnticipos = ['anticiposEfectivo', 'anticiposTarjeta', 'anticiposTransferencia',
+      'anticipoAplicado', 'anticiposRetenidos'];
     var motivo = !c || !esId(c.id) ? 'caja sin ID'
       : !esFecha(c.abiertaEn) || !esFecha(c.cerradaEn) ? 'la caja no está cerrada'
         : !esEntero(c.fondoInicial) ? 'fondo inválido'
-          : !k || campos.some(function (n) { return !esEntero(k[n]); }) ? 'corte incompleto' : '';
+          : !k || campos.some(function (n) { return !esEntero(k[n]); }) ? 'corte incompleto'
+            : camposAnticipos.some(function (n) { return k[n] !== undefined && (!esEntero(k[n]) || k[n] < 0); })
+              ? 'anticipos del corte inválidos' : '';
     if (motivo) return r.rechazados.push({ tipo: 'caja', id: idSeguro(c), motivo: motivo });
     r.aceptados.push(c.id);
     if (yaEstan[c.id]) return;
@@ -2108,9 +2175,241 @@ function registrarCortes(cajas, ahora) {
     filas.push([celda(c.id), new Date(c.abiertaEn), new Date(c.cerradaEn), pesos(c.fondoInicial), k.numeroVentas,
       pesos(k.ventasEfectivo), pesos(k.ventasTarjeta), pesos(k.ventasTransferencia), pesos(k.totalVentas),
       pesos(k.gastos), pesos(k.efectivoEsperado), pesos(k.efectivoContado), pesos(k.diferencia), ahora,
-      REPORTE_PENDIENTE]);
+      REPORTE_PENDIENTE, pesos(k.anticiposEfectivo || 0), pesos(k.anticiposTarjeta || 0),
+      pesos(k.anticiposTransferencia || 0), pesos(k.anticipoAplicado || 0), pesos(k.anticiposRetenidos || 0)]);
   });
   escribirFilas(hoja('cortes'), filas);
+  return r;
+}
+
+// ===========================================================================
+// Apartados (pedidos con anticipo)
+// ===========================================================================
+
+/**
+ * Hojas preparadas antes de los apartados no tienen sus pestañas ni las
+ * columnas nuevas de Ventas y Cortes: se agregan solas (sin tocar datos).
+ */
+function asegurarColumnasNuevas() {
+  asegurarPestanasDeApartados();
+  asegurarColumnaReporte();
+  asegurarEncabezados('ventas', COLUMNA_ANTICIPO_VENTA);
+  asegurarEncabezados('cortes', COLUMNA_ANTICIPOS);
+}
+
+/** Pone los encabezados de las columnas de `desde` en adelante que estén vacíos. */
+function asegurarEncabezados(clave, desde) {
+  var h = hoja(clave);
+  var columnas = TABLAS[clave].columnas;
+  var encabezado = h.getRange(1, desde + 1, 1, columnas.length - desde);
+  var actuales = encabezado.getValues()[0];
+  var cambio = false;
+  var nuevos = columnas.slice(desde).map(function (nombre, i) {
+    if (texto(actuales[i])) return actuales[i];
+    cambio = true;
+    return nombre;
+  });
+  if (!cambio) return;
+  encabezado.setValues([nuevos]).setFontWeight('bold').setBackground('#F2EAD8');
+  var formato = clave === 'ventas' ? { 'M2:M': FORMATO_DINERO } : { 'P2:T': FORMATO_DINERO };
+  Object.keys(formato).forEach(function (a1) { h.getRange(a1).setNumberFormat(formato[a1]); });
+}
+
+function asegurarPestanasDeApartados() {
+  var libro = SpreadsheetApp.getActiveSpreadsheet();
+  var creada = false;
+  ['apartados', 'abonos'].forEach(function (clave) {
+    var t = TABLAS[clave];
+    if (libro.getSheetByName(t.nombre)) return;
+    var h = libro.insertSheet(t.nombre);
+    h.getRange(1, 1, 1, t.columnas.length).setValues([t.columnas]).setFontWeight('bold').setBackground('#F2EAD8');
+    h.setFrozenRows(1);
+    creada = true;
+  });
+  if (!creada) return;
+  darFormatoDeApartados();
+  protegerApartados();
+}
+
+/** Abonos: advertencia en toda la pestaña. Apartados: A:Q; Producción y Notas quedan libres para la dueña. */
+function protegerApartados() {
+  var abonos = hoja('abonos');
+  if (!abonos.getProtections(SpreadsheetApp.ProtectionType.SHEET).length) {
+    abonos.protect()
+      .setDescription('La llena la tablet. Corregir aquí descuadra la hoja.')
+      .setWarningOnly(true);
+  }
+  var apartados = hoja('apartados');
+  if (!apartados.getProtections(SpreadsheetApp.ProtectionType.RANGE).length) {
+    apartados.getRange(1, 1, apartados.getMaxRows(), COLUMNA_APARTADO_SUBIDO + 1).protect()
+      .setDescription('La llena la tablet. Solo Producción y Notas se escriben aquí.')
+      .setWarningOnly(true);
+  }
+}
+
+function darFormatoDeApartados() {
+  var formatos = {
+    apartados: { 'C2:C': FORMATO_FECHA, 'I2:K': FORMATO_DINERO, 'L2:L': FORMATO_FECHA, 'N2:N': FORMATO_FECHA,
+      'Q2:Q': FORMATO_FECHA },
+    abonos: { 'D2:D': FORMATO_FECHA, 'G2:G': FORMATO_DINERO, 'I2:I': FORMATO_FECHA },
+  };
+  Object.keys(formatos).forEach(function (clave) {
+    var h = hoja(clave);
+    Object.keys(formatos[clave]).forEach(function (a1) { h.getRange(a1).setNumberFormat(formatos[clave][a1]); });
+  });
+  var h = hoja('apartados');
+  h.getRange(1, COLUMNA_PRODUCCION + 1).setNote(
+    'Producción: la escribes tú. «En producción» o «Listo». La tablet lo muestra en el mostrador.',
+  );
+  h.getRange(1, COLUMNA_NOTAS + 1).setNote('Notas internas: no salen de la hoja.');
+  h.getRange(1, 8).setNote('Teléfono del cliente: solo vive en esta pestaña. No sale en tickets ni en el reporte por correo.');
+  h.getRange(2, COLUMNA_PRODUCCION + 1, Math.max(1, h.getMaxRows() - 1), 1).setDataValidation(
+    SpreadsheetApp.newDataValidation()
+      .requireValueInList([PRODUCCION.enProduccion, PRODUCCION.listo], true)
+      .setAllowInvalid(false)
+      .build(),
+  );
+}
+
+/** Texto del folio de un apartado: A-0007. */
+function folioDeApartado(folio) {
+  var t = String(folio);
+  while (t.length < 4) t = '0' + t;
+  return 'A-' + t;
+}
+
+function problemaDeApartado(a) {
+  if (!a || typeof a !== 'object' || !esId(a.id)) return 'apartado sin ID';
+  if (!esEntero(a.folio) || a.folio < 1) return 'folio inválido';
+  if (!esFecha(a.creadoEn)) return 'fecha inválida';
+  if (!esId(a.cajaId)) return 'apartado sin caja';
+  if (!texto(a.titulo)) return 'apartado sin título';
+  if (!texto(a.cliente)) return 'apartado sin cliente';
+  if (a.precioAcordado !== undefined && a.precioAcordado !== null && (!esEntero(a.precioAcordado) || a.precioAcordado <= 0)) {
+    return 'precio acordado inválido';
+  }
+  if (!esFecha(a.fechaEntrega)) return 'fecha de entrega inválida';
+  if (!ESTADO_APARTADO[a.estado]) return 'estado inválido';
+  if (a.estado === 'entregado' && (!esId(a.ventaId) || !esFecha(a.entregadoEn))) return 'entrega sin venta o sin fecha';
+  if (a.estado === 'cancelado' && !texto(a.motivoCancelacion)) return 'cancelación sin motivo';
+  return '';
+}
+
+/**
+ * Guarda los apartados que sube la tablet: uno nuevo se agrega; uno que ya
+ * está se actualiza (su estado, fecha de entrega, precio…). Producción y
+ * Notas son de la dueña y nunca se tocan. Regresa también los ID tocados para
+ * recalcular Anticipos y Saldo.
+ */
+function registrarApartados(apartados, ahora) {
+  var r = { aceptados: [], rechazados: [], tocados: [] };
+  if (!apartados.length) return r;
+  var t = leerTabla('apartados');
+  var porId = indicePorId(t);
+  var ventasPorId = {};
+  var tv = leerTabla('ventas');
+  tv.filas.forEach(function (f) {
+    var id = texto(f[0]);
+    if (id) ventasPorId[id] = f[1];
+  });
+  var nuevas = [];
+
+  apartados.forEach(function (a) {
+    var motivo = problemaDeApartado(a);
+    if (!motivo && a.estado === 'entregado' && ventasPorId[a.ventaId] === undefined) {
+      motivo = 'la venta de la entrega todavía no llega a la hoja';
+    }
+    if (motivo) return r.rechazados.push({ tipo: 'apartado', id: idSeguro(a), motivo: motivo });
+    r.aceptados.push(a.id);
+    r.tocados.push(a.id);
+
+    var fila = [celda(a.id), folioDeApartado(a.folio), new Date(a.creadoEn), celda(a.cajaId), celda(a.titulo),
+      celda(a.descripcion), celda(a.cliente), celda(a.telefono),
+      a.precioAcordado ? pesos(a.precioAcordado) : '', '', '', new Date(a.fechaEntrega),
+      ESTADO_APARTADO[a.estado], esFecha(a.entregadoEn) ? new Date(a.entregadoEn) : '',
+      esId(a.ventaId) && ventasPorId[a.ventaId] !== undefined ? ventasPorId[a.ventaId] : '', a.estado === 'cancelado' ? celda(a.motivoCancelacion) : '', ahora];
+
+    if (Object.prototype.hasOwnProperty.call(porId, a.id)) {
+      var fn = porId[a.id] + 2;
+      // Anticipos y Saldo (J:K) se recalculan después; aquí se conservan.
+      var actual = t.filas[porId[a.id]];
+      fila[9] = actual[9];
+      fila[10] = actual[10];
+      t.hoja.getRange(fn, 1, 1, COLUMNA_APARTADO_SUBIDO + 1).setValues([fila]);
+    } else {
+      porId[a.id] = t.filas.length + nuevas.length;
+      nuevas.push(fila.concat(['', '']));
+    }
+  });
+  escribirFilas(t.hoja, nuevas);
+  return r;
+}
+
+function registrarAbonos(abonos, ahora) {
+  var r = { aceptados: [], rechazados: [], tocados: [] };
+  if (!abonos.length) return r;
+  var yaEstan = idsDe('abonos', 0);
+  var apartados = leerTabla('apartados');
+  var folios = {};
+  apartados.filas.forEach(function (f) {
+    var id = texto(f[0]);
+    if (id) folios[id] = texto(f[1]);
+  });
+  var filas = [];
+
+  abonos.forEach(function (b) {
+    var motivo = !b || typeof b !== 'object' || !esId(b.id) ? 'abono sin ID'
+      : !esId(b.apartadoId) ? 'abono sin apartado'
+        : !esId(b.cajaId) ? 'abono sin caja'
+          : !esFecha(b.creadoEn) ? 'fecha inválida'
+            : !FORMAS_PAGO[b.forma] || b.forma === 'anticipo' ? 'forma de pago inválida'
+              : !esEntero(b.monto) || b.monto <= 0 ? 'monto inválido'
+                : folios[b.apartadoId] === undefined ? 'el apartado todavía no llega a la hoja' : '';
+    if (motivo) return r.rechazados.push({ tipo: 'abono', id: idSeguro(b), motivo: motivo });
+    r.aceptados.push(b.id);
+    r.tocados.push(b.apartadoId);
+    if (yaEstan[b.id]) return;
+    yaEstan[b.id] = true;
+    filas.push([celda(b.id), celda(b.apartadoId), folios[b.apartadoId], new Date(b.creadoEn), celda(b.cajaId),
+      FORMAS_PAGO[b.forma], pesos(b.monto), celda(b.referencia), ahora]);
+  });
+  escribirFilas(hoja('abonos'), filas);
+  return r;
+}
+
+/** Anticipos (suma de abonos) y Saldo (precio acordado − anticipos) de los apartados que cambiaron. */
+function recalcularApartados(ids) {
+  if (!ids.length) return;
+  var t = leerTabla('apartados');
+  var porId = indicePorId(t);
+  var sumas = {};
+  leerTabla('abonos').filas.forEach(function (f) {
+    var id = texto(f[1]);
+    if (id) sumas[id] = (sumas[id] || 0) + centavosDe(f[6]);
+  });
+  var vistos = {};
+  ids.forEach(function (id) {
+    if (vistos[id] || !Object.prototype.hasOwnProperty.call(porId, id)) return;
+    vistos[id] = true;
+    var fila = t.filas[porId[id]];
+    var anticipos = sumas[id] || 0;
+    var precio = fila[8] === '' ? null : centavosDe(fila[8]);
+    t.hoja.getRange(porId[id] + 2, 10, 1, 2).setValues([[pesos(anticipos), precio === null ? '' : pesos(precio - anticipos)]]);
+  });
+}
+
+/**
+ * Lo que la dueña marcó en «Producción» de los apartados abiertos, para que
+ * la tablet lo muestre: { <id>: 'en-produccion' | 'listo' | '' }.
+ */
+function produccionDeApartados() {
+  var r = {};
+  leerTabla('apartados').filas.forEach(function (f) {
+    var id = texto(f[0]);
+    if (!id || texto(f[12]) !== ESTADO_APARTADO.abierto) return;
+    var valor = normalizar(f[COLUMNA_PRODUCCION]);
+    r[id] = valor === 'listo' ? 'listo' : valor.indexOf('produccion') !== -1 ? 'en-produccion' : '';
+  });
   return r;
 }
 
@@ -2171,7 +2470,7 @@ function procesarReportes(ids) {
  * { ok, en, para, periodo } o un fallo.
  */
 function reenviarReporte(cajaId) {
-  asegurarColumnaReporte();
+  asegurarColumnasNuevas();
   var t = leerTabla('cortes');
   var i = cajaId ? indicePorId(t)[cajaId] : t.filas.length - 1;
   if (i === undefined || i < 0) {
@@ -2258,6 +2557,12 @@ function datosDelReporte(fila) {
     tarjeta: centavosDe(fila[6]), transferencia: centavosDe(fila[7]), total: centavosDe(fila[8]),
     gastos: centavosDe(fila[9]), esperado: centavosDe(fila[10]), contado: centavosDe(fila[11]),
     diferencia: centavosDe(fila[12]),
+    // Apartados (vacío en cortes de antes de los apartados).
+    anticiposEfectivo: centavosDe(fila[COLUMNA_ANTICIPOS]),
+    anticiposTarjeta: centavosDe(fila[COLUMNA_ANTICIPOS + 1]),
+    anticiposTransferencia: centavosDe(fila[COLUMNA_ANTICIPOS + 2]),
+    anticipoAplicado: centavosDe(fila[COLUMNA_ANTICIPOS + 3]),
+    anticiposRetenidos: centavosDe(fila[COLUMNA_ANTICIPOS + 4]),
   };
 
   var ventas = {};
@@ -2350,14 +2655,31 @@ function armarReporte(fila) {
 
 /** Renglones del corte, en el mismo orden que la pantalla de la tablet. */
 function renglonesDelCorte(c) {
-  return [
+  var r = [
     ['Fondo inicial', dinero(c.fondo)],
     ['+ Ventas en efectivo', dinero(c.efectivo)],
+  ];
+  if (c.anticiposEfectivo > 0) r.push(['+ Anticipos en efectivo', dinero(c.anticiposEfectivo)]);
+  return r.concat([
     ['− Gastos', dinero(c.gastos)],
     ['Efectivo esperado', dinero(c.esperado), true],
     ['Efectivo contado', dinero(c.contado)],
     ['Diferencia', textoDiferencia(c.diferencia), true],
-  ];
+  ]);
+}
+
+/** Anticipo aplicado a ventas y apartados del día: renglones extra, solo si hubo. */
+function renglonesDeApartados(c) {
+  var recibidos = c.anticiposEfectivo + c.anticiposTarjeta + c.anticiposTransferencia;
+  var r = [];
+  if (recibidos > 0) {
+    r.push(['Anticipos recibidos hoy', dinero(recibidos)]);
+    r.push(['  Efectivo', dinero(c.anticiposEfectivo)]);
+    r.push(['  Tarjeta', dinero(c.anticiposTarjeta)]);
+    r.push(['  Transferencia', dinero(c.anticiposTransferencia)]);
+  }
+  if (c.anticiposRetenidos > 0) r.push(['Anticipos retenidos (apartados cancelados)', dinero(c.anticiposRetenidos)]);
+  return r;
 }
 
 function textoDelReporte(d, qa) {
@@ -2371,6 +2693,12 @@ function textoDelReporte(d, qa) {
   else l.push('Sin alertas.');
   l.push('', 'VENTAS', cuantos(c.ventas, 'venta', 'ventas') + ' · Total vendido ' + dinero(c.total));
   l.push('Efectivo: ' + dinero(c.efectivo), 'Tarjeta: ' + dinero(c.tarjeta), 'Transferencia: ' + dinero(c.transferencia));
+  if (c.anticipoAplicado > 0) l.push('Anticipo aplicado (de apartados): ' + dinero(c.anticipoAplicado));
+  var apartadosTexto = renglonesDeApartados(c);
+  if (apartadosTexto.length) {
+    l.push('', 'APARTADOS');
+    apartadosTexto.forEach(function (r) { l.push(r[0] + ': ' + r[1]); });
+  }
   l.push('', 'PRODUCTOS MÁS VENDIDOS');
   if (!d.productos.length) l.push('Sin ventas.');
   d.productos.slice(0, LIMITE_PRODUCTOS_REPORTE).forEach(function (p) {
@@ -2443,13 +2771,21 @@ function htmlDelReporte(d, qa) {
       ';color:' + COLOR.bienTexto + '">Sin alertas.</p>');
   }
 
-  h.push(seccion('Ventas', tabla([
+  var renglonesVentas = [
     [e(cuantos(c.ventas, 'venta', 'ventas')), ''],
     ['Efectivo', e(dinero(c.efectivo))],
     ['Tarjeta', e(dinero(c.tarjeta))],
     ['Transferencia', e(dinero(c.transferencia))],
-    ['Total vendido', e(dinero(c.total)), true],
-  ])));
+  ];
+  if (c.anticipoAplicado > 0) renglonesVentas.push(['Anticipo aplicado (de apartados)', e(dinero(c.anticipoAplicado))]);
+  renglonesVentas.push(['Total vendido', e(dinero(c.total)), true]);
+  h.push(seccion('Ventas', tabla(renglonesVentas)));
+  var apartadosHtml = renglonesDeApartados(c);
+  if (apartadosHtml.length) {
+    h.push(seccion('Apartados', tabla(apartadosHtml.map(function (r) {
+      return [e(r[0].replace(/^ +/, '· ')), e(r[1])];
+    }))));
+  }
 
   var productos = d.productos.slice(0, LIMITE_PRODUCTOS_REPORTE).map(function (p) {
     return [e(p.cantidad + ' × ' + p.nombre), e(dinero(p.importe))];

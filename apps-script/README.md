@@ -9,6 +9,8 @@ dos cosas:
   cortes, y le regresa los productos, precios y existencias.
 - **Reporte del corte por correo** a la cuenta dueña de la hoja, en cuanto
   llegan el corte y todas sus ventas.
+- **Apartados** (pedidos con anticipo): la tablet sube cada apartado, sus
+  abonos y la venta de la entrega (ver «Apartados»).
 
 | Archivo | Qué es |
 |---|---|
@@ -214,6 +216,37 @@ registró en la última vez; tocando esa celda se lee completa.
 4. Un doble toque no registra dos veces. Si el celular no dispara el
    disparador, el menú de la PC sigue haciendo lo mismo.
 
+## Apartados (pedidos con anticipo)
+
+Dos pestañas nuevas, que aparecen solas la primera vez que se sincroniza con
+el script nuevo (o con Casa Belén → Preparar hoja):
+
+- **Apartados**: un renglón por pedido. La tablet escribe de **ID** a
+  **Subido** (folio `A-0001`, título, cliente, **teléfono**, precio acordado,
+  anticipos, saldo, fecha de entrega, estado Abierto / Entregado / Cancelado,
+  venta de la entrega y motivo de cancelación). **Tú escribes solo dos
+  columnas**: **Producción** («En producción» o «Listo», con lista) y
+  **Notas** (internas). La tablet nunca las pisa, y la producción se muestra en
+  el mostrador. El resto está protegido con advertencia.
+- **Abonos de apartados**: cada anticipo o abono con su forma de pago. Se llena
+  sola.
+
+Además, **Ventas** gana la columna *Anticipo aplicado*, **Pagos** puede decir
+«Anticipo» y **Cortes** gana *Anticipos efectivo / tarjeta / transferencia*,
+*Anticipo aplicado* y *Anticipos retenidos*. En hojas que ya estaban en uso
+las columnas se agregan solas, sin tocar nada de lo que hay.
+
+- El anticipo es dinero que entró a la caja el día que se recibió, **pero no es
+  venta todavía**: la venta se registra al entregar, con el anticipo aplicado.
+  El reporte por correo agrega los renglones de anticipos solo si los hubo.
+- La línea «Pedido A-0007: …» de la venta de una entrega **no mueve
+  existencias** de la tienda.
+- El **teléfono del cliente** solo vive en la pestaña Apartados: no sale en
+  Ventas, Pagos, el ticket ni el correo.
+- **Compatibilidad:** el script entiende el protocolo 1 (la app de antes) y el
+  2 (con apartados) y contesta con la versión que recibe. Se puede publicar
+  **antes** de actualizar la app, y mientras tanto la tablet sigue como estaba.
+
 ## Actualizar el script
 
 Cuando cambie `Codigo.gs` en el repo:
@@ -249,7 +282,8 @@ una hoja que ya está en uso no hace falta actualizarlo.
   clave de la tablet** y vuelve a vincular.
 - El texto que manda la tablet se guarda siempre como texto (nunca como
   fórmula).
-- El **teléfono del cliente** del ticket no sale de la tablet.
+- El **teléfono del cliente** del ticket no sale de la tablet. El de un
+  apartado sí sube, pero solo a la pestaña Apartados.
 - Con una cuenta de Google Workspace, el administrador puede impedir el acceso
   «Cualquier usuario»; con una cuenta normal de Gmail funciona.
 
