@@ -52,6 +52,15 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
 - **Casilla de registro** en la hoja (Existencias, Bodega y Traspasos): registra
   entradas, conteos y traspasos desde el celular, donde el menú no aparece.
   Se activa una vez desde la PC (Casa Belén → Activar casilla de registro).
+- **Apartados** (pedidos con anticipo): pantalla «Apartados» con alta en tres
+  pasos (pedido, cliente, anticipo y fecha de entrega), abonos, entrega que
+  cobra el saldo con el anticipo ya aplicado (pago «Anticipo»), cancelación
+  (el anticipo se queda en el negocio) y comprobante impreso. El corte suma los
+  anticipos recibidos (los de efectivo entran a la caja), el anticipo aplicado
+  a lo entregado y los anticipos retenidos. Suben a las pestañas «Apartados» y
+  «Abonos de apartados» (protocolo 2); lo que la dueña marca en «Producción» se
+  ve en la tablet. El teléfono del cliente es opcional y solo se guarda en esa
+  pestaña. Detalle de la hoja en `apps-script/README.md`.
 - **Vinculación** con un enlace que genera la hoja (Casa Belén → Vincular
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin
@@ -66,7 +75,7 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   hoja anota cuándo se mandó (Cortes → «Reporte enviado»).
 - **Entornos separados**: la app de producción solo sincroniza con la hoja
   real y la de QA solo con la de pruebas (lo revisan la app y el script).
-- **Privacidad**: la tablet no pide datos del cliente. Lo del ticket (cuándo se
+- **Privacidad**: la tablet no pide datos del cliente (salvo en un apartado, que guarda nombre y teléfono opcional solo en su pestaña). Lo del ticket (cuándo se
   imprimió) se queda en la tablet; el teléfono de ventas de cuando había
   WhatsApp nunca se sube.
 

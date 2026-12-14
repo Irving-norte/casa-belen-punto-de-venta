@@ -1,6 +1,8 @@
 import { db } from './db'
-import type { Caja, Catalogo, EstadoReporte, Existencias, Gasto, Venta } from '../dominio/tipos'
+import type { Abono, Apartado, Caja, Catalogo, EstadoReporte, Existencias, Gasto, Venta } from '../dominio/tipos'
 import type {
+  AbonoParaHoja,
+  ApartadoParaHoja,
   CajaParaHoja,
   ErrorDeCatalogo,
   GastoParaHoja,
@@ -9,7 +11,7 @@ import type {
   RespuestaOk,
   VentaParaHoja,
 } from '../sincronizacion/protocolo'
-import { validarCatalogo, validarExistencias, validarReportes } from '../sincronizacion/validar'
+import { validarCatalogo, validarExistencias, validarProduccion, validarReportes } from '../sincronizacion/validar'
 
 /**
  * Lo que la tablet guarda de la hoja de inventario (tabla `meta`):
@@ -100,6 +102,18 @@ function gastoParaHoja(g: Gasto): GastoParaHoja {
   return resto
 }
 
+function apartadoParaHoja(a: Apartado): ApartadoParaHoja {
+  // Producción, comprobante y caja de la cancelación son de la tablet. El teléfono SÍ sube,
+  // pero solo en este registro (la pestaña «Apartados»): nunca en ventas, tickets ni correo.
+  const { sincronizado: _s, produccion: _p, comprobanteImpresoEn: _c, canceladoEn: _e, canceladoCajaId: _k, ...resto } = a
+  return resto
+}
+
+function abonoParaHoja(a: Abono): AbonoParaHoja {
+  const { sincronizado: _s, ...resto } = a
+  return resto
+}
+
 function cajaParaHoja(c: Caja): CajaParaHoja {
   // Lo del reporte lo dice la hoja: no se sube.
   const { sincronizada: _s, reporte: _r, ...resto } = c
@@ -109,13 +123,23 @@ function cajaParaHoja(c: Caja): CajaParaHoja {
 /** Una caja solo se sube cuando ya tiene corte. */
 const cajaLista = (c: Caja) => c.cerradaEn != null && !!c.corte
 
-export async function contarPendientes(): Promise<{ ventas: number; gastos: number; cajas: number; total: number }> {
-  const [ventas, gastos, cajas] = await Promise.all([
+export async function contarPendientes(): Promise<{
+  ventas: number
+  gastos: number
+  cajas: number
+  apartados: number
+  total: number
+}> {
+  const [ventas, gastos, cajas, apartados, abonos] = await Promise.all([
     db.ventas.where('sincronizada').equals(0).count(),
     db.gastos.where('sincronizado').equals(0).count(),
     db.cajas.where('sincronizada').equals(0).filter(cajaLista).count(),
+    db.apartados.where('sincronizado').equals(0).count(),
+    db.abonos.where('sincronizado').equals(0).count(),
   ])
-  return { ventas, gastos, cajas, total: ventas + gastos + cajas }
+  // Apartados y abonos se cuentan juntos: para la vendedora es «un apartado por subir».
+  const deApartados = apartados + abonos
+  return { ventas, gastos, cajas, apartados: deApartados, total: ventas + gastos + cajas + deApartados }
 }
 
 export async function ventasSinSubir(): Promise<Venta[]> {
@@ -132,21 +156,48 @@ export async function tomarPendientes(
   excluir: ReadonlySet<string>,
 ): Promise<{ datos: Pendientes; hayMasVentas: boolean }> {
   const fuera = <T extends { id: string }>(x: T) => !excluir.has(x.id)
-  const [ventas, gastos, cajas] = await Promise.all([
+  const [ventas, gastos, cajas, apartados, abonos] = await Promise.all([
     db.ventas.where('sincronizada').equals(0).sortBy('creadaEn'),
     db.gastos.where('sincronizado').equals(0).sortBy('creadoEn'),
     db.cajas.where('sincronizada').equals(0).filter(cajaLista).sortBy('abiertaEn'),
+    db.apartados.where('sincronizado').equals(0).sortBy('folio'),
+    db.abonos.where('sincronizado').equals(0).sortBy('creadoEn'),
   ])
   const porSubir = ventas.filter(fuera)
+  const enEstaLlamada = porSubir.slice(0, maxVentas)
+  const ventasQueSuben = new Set(enEstaLlamada.map((v) => v.id))
   const reportes = await reportesPorConsultar()
+
+  // La hoja rechaza una entrega cuya venta aún no llega y un abono cuyo apartado
+  // aún no llega: se mandan hasta que su base ya esté arriba (o vaya en esta misma llamada).
+  const ventasSubidas = new Set((await db.ventas.where('sincronizada').equals(1).primaryKeys()) as string[])
+  const apartadosLibres = apartados.filter(fuera)
+  const apartadosQueSuben = apartadosLibres.filter(
+    (a) => a.estado !== 'entregado' || (!!a.ventaId && (ventasQueSuben.has(a.ventaId) || ventasSubidas.has(a.ventaId))),
+  )
+  const idsApartadosQueSuben = new Set(apartadosQueSuben.map((a) => a.id))
+  const idsApartadosYaSubidos = new Set(
+    ((await db.apartados.where('sincronizado').equals(1).primaryKeys()) as string[]).concat(
+      // Un apartado cambiado (sincronizado = 0) que ya estuvo en la hoja tiene abonos subidos.
+      (await db.abonos.where('sincronizado').equals(1).toArray()).map((x) => x.apartadoId),
+    ),
+  )
+  const abonosQueSuben = abonos
+    .filter(fuera)
+    .filter((b) => idsApartadosQueSuben.has(b.apartadoId) || idsApartadosYaSubidos.has(b.apartadoId))
+
+  const diferidos = apartadosLibres.length - apartadosQueSuben.length
+  const abonosLibres = abonos.filter(fuera).length
   return {
     datos: {
-      ventas: porSubir.slice(0, maxVentas).map(ventaParaHoja),
+      ventas: enEstaLlamada.map(ventaParaHoja),
       gastos: gastos.filter(fuera).map(gastoParaHoja),
       cajas: cajas.filter(fuera).map(cajaParaHoja),
+      ...(apartadosQueSuben.length ? { apartados: apartadosQueSuben.map(apartadoParaHoja) } : {}),
+      ...(abonosQueSuben.length ? { abonos: abonosQueSuben.map(abonoParaHoja) } : {}),
       ...(reportes.length ? { reportes } : {}),
     },
-    hayMasVentas: porSubir.length > maxVentas,
+    hayMasVentas: porSubir.length > maxVentas || diferidos > 0 || abonosLibres > abonosQueSuben.length,
   }
 }
 
@@ -170,17 +221,41 @@ export async function guardarReporte(cajaId: string, reporte: EstadoReporte): Pr
  * existencias que mandó, en una sola transacción: así las existencias nunca
  * cuentan dos veces una venta (en la hoja y como pendiente).
  */
-export async function aplicarRespuesta(r: RespuestaOk): Promise<void> {
+export async function aplicarRespuesta(r: RespuestaOk, enviado?: Pendientes): Promise<void> {
   const catalogo = r.catalogo ? validarCatalogo(r.catalogo) : null
   const existencias = r.existencias ? validarExistencias(r.existencias) : null
   const reportes = validarReportes(r.reportes)
+  const produccion = validarProduccion(r.apartados)
   const generadoEn = r.generadoEn ?? Date.now()
 
-  await db.transaction('rw', [db.ventas, db.gastos, db.cajas, db.meta], async () => {
+  await db.transaction('rw', [db.ventas, db.gastos, db.cajas, db.apartados, db.abonos, db.meta], async () => {
     if (r.aceptados) {
       await db.ventas.where('id').anyOf(r.aceptados.ventas).modify({ sincronizada: 1 })
       await db.gastos.where('id').anyOf(r.aceptados.gastos).modify({ sincronizado: 1 })
       await db.cajas.where('id').anyOf(r.aceptados.cajas).filter(cajaLista).modify({ sincronizada: 1 })
+      // Un apartado que cambió mientras subía (p. ej. se canceló justo entonces) se queda
+      // pendiente para volver a subirlo: solo se marca el que sigue igual a lo enviado.
+      const mandados = new Map((enviado?.apartados ?? []).map((a) => [a.id, a]))
+      await db
+        .apartados
+        .where('id')
+        .anyOf(r.aceptados.apartados ?? [])
+        .filter((a) => {
+          const m = mandados.get(a.id)
+          return (
+            !m ||
+            (m.estado === a.estado &&
+              m.precioAcordado === a.precioAcordado &&
+              m.fechaEntrega === a.fechaEntrega &&
+              m.ventaId === a.ventaId)
+          )
+        })
+        .modify({ sincronizado: 1 })
+      await db.abonos.where('id').anyOf(r.aceptados.abonos ?? []).modify({ sincronizado: 1 })
+    }
+    // Lo que marcó la dueña en «Producción»: solo de los apartados abiertos.
+    for (const [apartadoId, valor] of Object.entries(produccion)) {
+      await db.apartados.where('id').equals(apartadoId).filter((a) => a.estado === 'abierto').modify({ produccion: valor })
     }
     for (const [cajaId, reporte] of Object.entries(reportes)) await db.cajas.update(cajaId, { reporte })
     if (catalogo) {

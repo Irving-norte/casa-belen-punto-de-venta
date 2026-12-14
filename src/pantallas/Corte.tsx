@@ -15,22 +15,23 @@ import type { Caja, Corte as DatosCorte } from '../lib/dominio/tipos'
 import { formatear } from '../lib/dominio/dinero'
 import { calcularCorte } from '../lib/dominio/corte'
 import { cerrarCaja } from '../lib/db/caja.repo'
-import { useGastosDeCaja, useVentasDeCaja } from '../lib/hooks/useCaja'
+import { useApartadosDelCorte, useGastosDeCaja, useVentasDeCaja } from '../lib/hooks/useCaja'
 import { useVentaEnCurso } from '../lib/hooks/ventaEnCurso'
 
 export default function Corte({ caja }: { caja: Caja }) {
   const ventas = useVentasDeCaja(caja.id)
   const gastos = useGastosDeCaja(caja.id)
+  const apartados = useApartadosDelCorte(caja.id)
   const ventaEnCurso = useVentaEnCurso()
   const navegar = useNavigate()
   const [contado, setContado] = useState('')
   const [confirmando, setConfirmando] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!ventas || !gastos) return null
+  if (!ventas || !gastos || !apartados) return null
 
   const centavosContados = textoACentavos(contado)
-  const corte = calcularCorte(caja, ventas, gastos, centavosContados ?? 0)
+  const corte = calcularCorte(caja, ventas, gastos, centavosContados ?? 0, apartados)
 
   async function cerrar() {
     try {
@@ -130,6 +131,11 @@ function Diferencia({ diferencia }: { diferencia: number }) {
 }
 
 export function ResumenCorte({ fondoInicial, corte }: { fondoInicial: number; corte: DatosCorte }) {
+  const aplicado = corte.anticipoAplicado ?? 0
+  const retenidos = corte.anticiposRetenidos ?? 0
+  const recibidos =
+    (corte.anticiposEfectivo ?? 0) + (corte.anticiposTarjeta ?? 0) + (corte.anticiposTransferencia ?? 0)
+  const anticiposEfectivo = corte.anticiposEfectivo ?? 0
   return (
     <dl className="space-y-2 text-sm">
       <Renglon etiqueta="Ventas" valor={`${corte.numeroVentas}`} testId="corte-ventas" />
@@ -138,9 +144,33 @@ export function ResumenCorte({ fondoInicial, corte }: { fondoInicial: number; co
       <Renglon etiqueta="Efectivo" valor={formatear(corte.ventasEfectivo)} testId="corte-efectivo" />
       <Renglon etiqueta="Tarjeta" valor={formatear(corte.ventasTarjeta)} testId="corte-tarjeta" />
       <Renglon etiqueta="Transferencia" valor={formatear(corte.ventasTransferencia)} testId="corte-transferencia" />
+      {aplicado > 0 && (
+        <Renglon etiqueta="Anticipo aplicado (apartados)" valor={formatear(aplicado)} testId="corte-anticipo-aplicado" />
+      )}
+      {(recibidos > 0 || retenidos > 0) && (
+        <>
+          <div className="my-2 border-t border-linea" />
+          <Renglon etiqueta="Anticipos recibidos" valor={formatear(recibidos)} testId="corte-anticipos-recibidos" />
+          {(corte.anticiposEfectivo ?? 0) > 0 && (
+            <Renglon etiqueta="· Efectivo" valor={formatear(corte.anticiposEfectivo ?? 0)} testId="corte-anticipos-efectivo" />
+          )}
+          {(corte.anticiposTarjeta ?? 0) > 0 && (
+            <Renglon etiqueta="· Tarjeta" valor={formatear(corte.anticiposTarjeta ?? 0)} testId="corte-anticipos-tarjeta" />
+          )}
+          {(corte.anticiposTransferencia ?? 0) > 0 && (
+            <Renglon etiqueta="· Transferencia" valor={formatear(corte.anticiposTransferencia ?? 0)} testId="corte-anticipos-transferencia" />
+          )}
+          {retenidos > 0 && (
+            <Renglon etiqueta="Anticipos retenidos (cancelados)" valor={formatear(retenidos)} testId="corte-anticipos-retenidos" />
+          )}
+        </>
+      )}
       <div className="my-2 border-t border-linea" />
       <Renglon etiqueta="Fondo inicial" valor={formatear(fondoInicial)} testId="corte-fondo" />
       <Renglon etiqueta="+ Ventas en efectivo" valor={formatear(corte.ventasEfectivo)} testId="corte-mas-efectivo" />
+      {anticiposEfectivo > 0 && (
+        <Renglon etiqueta="+ Anticipos en efectivo" valor={formatear(anticiposEfectivo)} testId="corte-mas-anticipos" />
+      )}
       <Renglon etiqueta="− Gastos" valor={formatear(corte.gastos)} testId="corte-gastos" />
       <Renglon etiqueta="Efectivo esperado en caja" valor={formatear(corte.efectivoEsperado)} fuerte testId="corte-esperado" />
     </dl>

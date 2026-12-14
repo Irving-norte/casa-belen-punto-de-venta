@@ -2,6 +2,12 @@
 
 export type TipoCliente = 'general' | 'alumno'
 export type FormaPago = 'efectivo' | 'tarjeta' | 'transferencia'
+/**
+ * Lo que puede tener un pago de una venta: además de las tres formas de
+ * cobrar, `anticipo` = lo que el cliente ya había dejado en un apartado y se
+ * aplica al entregarlo (no entra dinero a la caja en ese momento).
+ */
+export type FormaDePago = FormaPago | 'anticipo'
 
 // ---------- Catálogo ----------
 
@@ -65,7 +71,7 @@ export interface LineaVenta {
 }
 
 export interface Pago {
-  forma: FormaPago
+  forma: FormaDePago
   /** Lo que este pago abona a la venta (sin incluir el cambio). */
   monto: number
   referencia?: string
@@ -82,6 +88,8 @@ export interface Venta {
   pagos: Pago[]
   /** Efectivo que entregó el cliente de más y se le regresó. */
   cambio: number
+  /** Solo en la venta de una entrega: el apartado cuyo anticipo se aplicó. */
+  apartadoId?: string
   /** Última vez que se imprimió su ticket (solo en la tablet; no va a la hoja). */
   ticketImpresoEn?: number
   /**
@@ -91,6 +99,55 @@ export interface Venta {
   telefonoCliente?: string
   ticketEnviadoEn?: number
   sincronizada: 0 | 1
+}
+
+// ---------- Apartados (pedidos con anticipo) ----------
+
+export type EstadoApartado = 'abierto' | 'entregado' | 'cancelado'
+
+/** Lo que la dueña marcó en «Producción» de la hoja (vacío = sin marcar). */
+export type ProduccionApartado = '' | 'en-produccion' | 'listo'
+
+export interface Apartado {
+  id: string
+  /** Número de A-0001, A-0002… (propio, distinto al de las ventas). */
+  folio: number
+  creadoEn: number
+  /** Caja en que se recibió el anticipo. */
+  cajaId: string
+  titulo: string
+  descripcion?: string
+  cliente: string
+  /** 10 dígitos. Solo viaja a la pestaña «Apartados» de la hoja: nunca a ventas, tickets ni correo. */
+  telefono?: string
+  /** Centavos. Opcional al registrar; obligatorio al entregar. */
+  precioAcordado?: number
+  /** Día de entrega (mediodía local). */
+  fechaEntrega: number
+  estado: EstadoApartado
+  ventaId?: string
+  entregadoEn?: number
+  motivoCancelacion?: string
+  /** Solo en la tablet: cuándo y en qué caja se canceló (el anticipo queda retenido en esa caja). */
+  canceladoEn?: number
+  canceladoCajaId?: string
+  /** Solo en la tablet: lo último que dijo la hoja de la producción. */
+  produccion?: ProduccionApartado
+  /** Solo en la tablet: última vez que se imprimió su comprobante. */
+  comprobanteImpresoEn?: number
+  sincronizado: 0 | 1
+}
+
+/** Dinero que el cliente deja a cuenta de un apartado (el primero es el anticipo). */
+export interface Abono {
+  id: string
+  apartadoId: string
+  cajaId: string
+  creadoEn: number
+  forma: FormaPago
+  monto: number
+  referencia?: string
+  sincronizado: 0 | 1
 }
 
 // ---------- Caja ----------
@@ -110,12 +167,22 @@ export interface Corte {
   ventasEfectivo: number
   ventasTarjeta: number
   ventasTransferencia: number
+  /** Ventas cobradas + anticipo aplicado de los apartados entregados. */
   totalVentas: number
   gastos: number
   efectivoEsperado: number
   efectivoContado: number
   /** contado − esperado: positivo = sobrante, negativo = faltante. */
   diferencia: number
+  // Apartados (cortes de antes de los apartados no los traen: cuentan como 0).
+  /** Anticipos y abonos recibidos en esta caja, por forma de pago. */
+  anticiposEfectivo?: number
+  anticiposTarjeta?: number
+  anticiposTransferencia?: number
+  /** Anticipo de apartados entregados que se aplicó a ventas de esta caja (no entra dinero). */
+  anticipoAplicado?: number
+  /** Anticipos de apartados cancelados en esta caja: se quedan en el negocio. */
+  anticiposRetenidos?: number
 }
 
 /**

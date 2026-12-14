@@ -1,9 +1,10 @@
-import type { FormaPago, Pago } from './tipos'
+import type { FormaDePago, FormaPago, Pago } from './tipos'
 
-export const NOMBRE_FORMA: Record<FormaPago, string> = {
+export const NOMBRE_FORMA: Record<FormaDePago, string> = {
   efectivo: 'Efectivo',
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia',
+  anticipo: 'Anticipo',
 }
 
 export interface EstadoCobro {
@@ -59,6 +60,6 @@ export function quitarPago(estado: EstadoCobro, indice: number): EstadoCobro {
   return { ...estado, pagos: estado.pagos.filter((_, i) => i !== indice), cambio: 0 }
 }
 
-export function totalPorForma(pagos: Pago[], forma: FormaPago): number {
+export function totalPorForma(pagos: Pago[], forma: FormaDePago): number {
   return pagos.filter((p) => p.forma === forma).reduce((s, p) => s + p.monto, 0)
 }

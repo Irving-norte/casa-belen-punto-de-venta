@@ -93,7 +93,7 @@ export default function Sincronizacion() {
                 <ul className="mt-1 list-disc pl-5">
                   {estado.rechazados.slice(0, 5).map((r) => (
                     <li key={r.id}>
-                      {r.tipo === 'venta' ? 'Venta' : r.tipo === 'gasto' ? 'Gasto' : 'Corte'}: {r.motivo}
+                      {ETIQUETA_RECHAZADO[r.tipo]}: {r.motivo}
                     </li>
                   ))}
                 </ul>
@@ -182,11 +182,20 @@ export default function Sincronizacion() {
   )
 }
 
-function resumenPendientes(p: { ventas: number; gastos: number; cajas: number }): string {
+const ETIQUETA_RECHAZADO = {
+  venta: 'Venta',
+  gasto: 'Gasto',
+  caja: 'Corte',
+  apartado: 'Apartado',
+  abono: 'Abono',
+} as const
+
+function resumenPendientes(p: { ventas: number; gastos: number; cajas: number; apartados: number }): string {
   const partes = [
     p.ventas && plural(p.ventas, 'venta', 'ventas'),
     p.gastos && plural(p.gastos, 'gasto', 'gastos'),
     p.cajas && plural(p.cajas, 'corte', 'cortes'),
+    p.apartados && plural(p.apartados, 'registro de apartados', 'registros de apartados'),
   ].filter(Boolean)
   return partes.join(' · ')
 }

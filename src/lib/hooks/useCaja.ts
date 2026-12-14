@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import { cajaAbierta } from '../db/caja.repo'
+import { apartadosDeCaja, cajaAbierta } from '../db/caja.repo'
 
 /**
  * `undefined` mientras carga, `null` si no hay caja abierta.
@@ -34,5 +34,34 @@ export function useUltimaCajaCerrada() {
   return useLiveQuery(async () => {
     const cajas = await db.cajas.orderBy('abiertaEn').reverse().toArray()
     return cajas.find((c) => c.cerradaEn != null) ?? null
+  }, [])
+}
+
+export function useApartados() {
+  return useLiveQuery(async () => (await db.apartados.orderBy('folio').reverse().toArray()) ?? [], [])
+}
+
+/** Un apartado con todos sus abonos (el primero es el anticipo). `null` si no existe. */
+export function useApartado(id: string | undefined) {
+  return useLiveQuery(async () => {
+    if (!id) return null
+    const apartado = await db.apartados.get(id)
+    if (!apartado) return null
+    const abonos = (await db.abonos.where('apartadoId').equals(id).sortBy('creadoEn')) ?? []
+    return { apartado, abonos }
+  }, [id])
+}
+
+/** Lo de los apartados que entra al corte de la caja (para mostrarlo antes de cerrar). */
+export function useApartadosDelCorte(cajaId: string | undefined) {
+  return useLiveQuery(async () => (cajaId ? await apartadosDeCaja(cajaId) : undefined), [cajaId])
+}
+
+/** Cuánto ha dejado el cliente en cada apartado (por ID de apartado). */
+export function useAnticiposPorApartado() {
+  return useLiveQuery(async () => {
+    const porApartado = new Map<string, number>()
+    await db.abonos.each((a) => porApartado.set(a.apartadoId, (porApartado.get(a.apartadoId) ?? 0) + a.monto))
+    return porApartado
   }, [])
 }
