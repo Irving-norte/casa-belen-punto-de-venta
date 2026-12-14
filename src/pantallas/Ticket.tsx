@@ -136,7 +136,7 @@ export default function Ticket() {
 }
 
 /** El ticket como sale en el papel de 80 mm: mismos renglones, misma letra fija. */
-function VistaTicket({ renglones }: { renglones: Renglon[] }) {
+export function VistaTicket({ renglones }: { renglones: Renglon[] }) {
   return (
     <div
       className="mx-auto w-fit rounded-md border border-linea bg-white px-4 py-5 font-mono text-[13px] leading-[1.5] text-espresso shadow-sm"

@@ -48,15 +48,23 @@ async function ejecutar(): Promise<ResultadoSincronizacion> {
     for (let vuelta = 0; vuelta < VUELTAS_MAXIMAS; vuelta++) {
       const { datos, hayMasVentas } = await tomarPendientes(VENTAS_POR_LLAMADA, excluir)
       const respuesta = await llamarHoja(vinculacion, 'sincronizar', datos)
-      await aplicarRespuesta(respuesta)
+      await aplicarRespuesta(respuesta, datos)
 
       const aceptados = respuesta.aceptados
-      if (aceptados) subidas += aceptados.ventas.length + aceptados.gastos.length + aceptados.cajas.length
+      const subidasAhora = aceptados
+        ? aceptados.ventas.length +
+          aceptados.gastos.length +
+          aceptados.cajas.length +
+          (aceptados.apartados?.length ?? 0) +
+          (aceptados.abonos?.length ?? 0)
+        : 0
+      subidas += subidasAhora
       for (const r of respuesta.rechazados ?? []) {
         rechazados.push(r)
         excluir.add(r.id)
       }
-      if (!hayMasVentas) break
+      // Si ya no avanzó nada (todo lo que quedaba esperaba otra cosa), se deja para la siguiente.
+      if (!hayMasVentas || (subidasAhora === 0 && !(respuesta.rechazados?.length))) break
     }
     await actualizarEstado({ ultimoExito: Date.now(), error: undefined, rechazados })
     return { estado: 'ok', subidas, rechazados }

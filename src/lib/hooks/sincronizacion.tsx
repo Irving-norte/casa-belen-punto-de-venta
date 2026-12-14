@@ -12,7 +12,7 @@ import { sincronizar, type ResultadoSincronizacion } from '../sincronizacion/sin
 export interface Sincronizacion {
   /** `undefined` mientras carga; `null` si la tablet no está vinculada. */
   vinculacion: Vinculacion | null | undefined
-  pendientes: { ventas: number; gastos: number; cajas: number; total: number }
+  pendientes: { ventas: number; gastos: number; cajas: number; apartados: number; total: number }
   estado: EstadoSincronizacion
   sincronizando: boolean
   enLinea: boolean
@@ -26,7 +26,7 @@ const CADA_MS = 3 * 60_000
 /** Espera tras una venta o gasto nuevos, por si vienen varios seguidos. */
 const ESPERA_TRAS_CAMBIO_MS = 1_500
 
-const SIN_PENDIENTES = { ventas: 0, gastos: 0, cajas: 0, total: 0 }
+const SIN_PENDIENTES = { ventas: 0, gastos: 0, cajas: 0, apartados: 0, total: 0 }
 
 function useEnLinea(): boolean {
   const [enLinea, setEnLinea] = useState(navigator.onLine)

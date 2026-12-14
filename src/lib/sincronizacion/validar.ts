@@ -1,4 +1,4 @@
-import type { Categoria, Catalogo, EstadoReporte, Existencias, Precio, Producto } from '../dominio/tipos'
+import type { Categoria, Catalogo, EstadoReporte, Existencias, Precio, Producto, ProduccionApartado } from '../dominio/tipos'
 import type { ErrorDeCatalogo } from './protocolo'
 
 /**
@@ -119,6 +119,16 @@ export function validarReportes(datos: unknown): Record<string, EstadoReporte> {
   for (const [cajaId, e] of Object.entries(datos as Record<string, unknown>)) {
     const estado = validarEstadoReporte(e)
     if (estado) resultado[cajaId] = estado
+  }
+  return resultado
+}
+
+/** { apartadoId: producción } de la respuesta de «sincronizar»; lo que no se entiende se ignora. */
+export function validarProduccion(datos: unknown): Record<string, ProduccionApartado> {
+  const resultado: Record<string, ProduccionApartado> = {}
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return resultado
+  for (const [id, valor] of Object.entries(datos as Record<string, unknown>)) {
+    if (valor === '' || valor === 'en-produccion' || valor === 'listo') resultado[id] = valor
   }
   return resultado
 }

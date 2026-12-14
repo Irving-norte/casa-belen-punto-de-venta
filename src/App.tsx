@@ -13,12 +13,17 @@ import Ticket from './pantallas/Ticket'
 import Ventas from './pantallas/Ventas'
 import Gastos from './pantallas/Gastos'
 import Corte from './pantallas/Corte'
+import Apartados from './pantallas/apartados/Apartados'
+import NuevoApartado from './pantallas/apartados/NuevoApartado'
+import DetalleApartado from './pantallas/apartados/DetalleApartado'
+import EntregarApartado from './pantallas/apartados/EntregarApartado'
 import Vincular from './pantallas/Vincular'
 import Sincronizacion from './pantallas/Sincronizacion'
 
 const NAV = [
   { a: '/', texto: 'Vender' },
   { a: '/ventas', texto: 'Ventas del día' },
+  { a: '/apartados', texto: 'Apartados' },
   { a: '/gastos', texto: 'Gastos' },
   { a: '/corte', texto: 'Corte' },
 ]
@@ -94,6 +99,10 @@ export default function App() {
                 </Route>
                 <Route path="/venta/:id" element={<Ticket />} />
                 <Route path="/ventas" element={<Ventas caja={caja} />} />
+                <Route path="/apartados" element={<Apartados />} />
+                <Route path="/apartados/nuevo" element={<NuevoApartado />} />
+                <Route path="/apartados/:id" element={<DetalleApartado />} />
+                <Route path="/apartados/:id/entregar" element={<EntregarApartado />} />
                 <Route path="/gastos" element={<Gastos caja={caja} />} />
                 <Route path="/corte" element={<Corte caja={caja} />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

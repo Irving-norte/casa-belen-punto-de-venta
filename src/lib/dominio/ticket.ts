@@ -1,4 +1,5 @@
-import type { FormaPago, Venta } from './tipos'
+import type { Abono, Apartado, FormaDePago, Venta } from './tipos'
+import { anticipos, fechaEntregaCorta, folioApartado } from './apartados'
 import { textoImprimible } from '../impresora/caracteres'
 
 /**
@@ -61,10 +62,11 @@ export function horaTicket(ms: number): string {
 }
 
 /** Etiqueta de cada forma de pago en el ticket. */
-const ETIQUETA_PAGO: Record<FormaPago, string> = {
+const ETIQUETA_PAGO: Record<FormaDePago, string> = {
   efectivo: 'Efectivo recibido',
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia',
+  anticipo: 'Anticipo aplicado',
 }
 
 export function renglonesTicket(venta: Venta, opciones: OpcionesTicket = TICKET_80MM): Renglon[] {
@@ -119,6 +121,73 @@ export function renglonesTicket(venta: Venta, opciones: OpcionesTicket = TICKET_
   return renglones
 }
 
+const FORMA_ABONO: Record<Abono['forma'], string> = {
+  efectivo: 'Efectivo',
+  tarjeta: 'Tarjeta',
+  transferencia: 'Transferencia',
+}
+
+/**
+ * Comprobante de un apartado: lo que el cliente se lleva al dejar el anticipo.
+ * Lleva el nombre del cliente pero NUNCA su teléfono.
+ */
+export function renglonesComprobante(
+  apartado: Apartado,
+  abonos: Abono[],
+  opciones: OpcionesTicket = TICKET_80MM,
+): Renglon[] {
+  const { columnas } = opciones
+  const t = (texto: string) => textoImprimible(texto, opciones.acentos)
+  const raya: Renglon = { partes: [{ texto: '-'.repeat(columnas) }] }
+  const texto = (contenido: string, negrita = false): Renglon[] =>
+    ajustar(t(contenido), columnas, 0).map((r) => ({ partes: [{ texto: r, negrita }] }))
+  const renglones: Renglon[] = [
+    { partes: [{ texto: centrar(t(NEGOCIO), columnas / 2), negrita: true }], grande: true },
+    { partes: [{ texto: centrar(t('COMPROBANTE DE APARTADO'), columnas), negrita: true }] },
+    raya,
+    aLosLados({ texto: folioApartado(apartado.folio), negrita: true }, { texto: fechaTicket(apartado.creadoEn) }, columnas),
+    { partes: [{ texto: horaTicket(apartado.creadoEn) }] },
+    ...texto(`Cliente: ${apartado.cliente}`),
+    raya,
+    ...texto(apartado.titulo, true),
+    ...(apartado.descripcion ? texto(apartado.descripcion) : []),
+    aLosLados({ texto: 'Entrega' }, { texto: t(fechaEntregaCorta(apartado.fechaEntrega)), negrita: true }, columnas),
+    raya,
+    { partes: [{ texto: t('ABONOS') }] },
+  ]
+  for (const a of abonos) {
+    renglones.push(
+      aLosLados(
+        { texto: `${fechaTicket(a.creadoEn)} ${FORMA_ABONO[a.forma]}` },
+        { texto: dineroTicket(a.monto) },
+        columnas,
+      ),
+    )
+  }
+  const dejado = anticipos(abonos)
+  renglones.push(
+    raya,
+    { ...aLosLados({ texto: 'DEJÓ', negrita: true }, { texto: dineroTicket(dejado), negrita: true }, columnas / 2), grande: true },
+  )
+  if (apartado.precioAcordado != null) {
+    renglones.push(
+      aLosLados({ texto: 'Precio acordado' }, { texto: dineroTicket(apartado.precioAcordado) }, columnas),
+      aLosLados(
+        { texto: 'Falta por pagar', negrita: true },
+        { texto: dineroTicket(Math.max(0, apartado.precioAcordado - dejado)), negrita: true },
+        columnas,
+      ),
+    )
+  }
+  renglones.push(
+    raya,
+    ...texto('Conserva este comprobante para recoger tu pedido.'),
+    ...texto('El anticipo no es reembolsable.'),
+    { partes: [{ texto: centrar(t(NEGOCIO), columnas) }] },
+  )
+  return renglones
+}
+
 /**
  * Ticket de prueba (no es una venta): sirve para revisar en la tablet de la
  * tienda que la impresora responde, que los acentos salen bien y que la
@@ -155,8 +224,8 @@ export function textoRenglon(renglon: Renglon): string {
 // ---------------------------------------------------------------------------
 
 /** Efectivo recibido incluye el cambio que se regresó. */
-function pagosPorForma(venta: Venta): [FormaPago, number][] {
-  const suma = new Map<FormaPago, number>()
+function pagosPorForma(venta: Venta): [FormaDePago, number][] {
+  const suma = new Map<FormaDePago, number>()
   for (const p of venta.pagos) suma.set(p.forma, (suma.get(p.forma) ?? 0) + p.monto)
   if (suma.has('efectivo')) suma.set('efectivo', suma.get('efectivo')! + venta.cambio)
   return [...suma]

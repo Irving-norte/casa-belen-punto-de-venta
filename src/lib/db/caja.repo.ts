@@ -1,6 +1,6 @@
 import { db } from './db'
 import type { Caja, Gasto, LineaVenta, Pago, TipoCliente, Venta } from '../dominio/tipos'
-import { calcularCorte } from '../dominio/corte'
+import { calcularCorte, type ApartadosDelCorte } from '../dominio/corte'
 import { totalDe } from '../dominio/carrito'
 import { abonado } from '../dominio/pagos'
 
@@ -28,11 +28,24 @@ export async function abrirCaja(fondoInicial: number): Promise<Caja> {
   })
 }
 
+/**
+ * Siguiente número de una serie (folio de ventas, de apartados). Solo dentro
+ * de una transacción que incluya `db.meta`: así dos registros nunca comparten número.
+ */
+export async function siguienteNumero(clave: string): Promise<number> {
+  const registro = await db.meta.get(clave)
+  const numero = typeof registro?.valor === 'number' ? registro.valor : 1
+  await db.meta.put({ clave, valor: numero + 1 })
+  return numero
+}
+
 export interface DatosVenta {
   tipoCliente: TipoCliente
   lineas: LineaVenta[]
   pagos: Pago[]
   cambio: number
+  /** Solo al entregar un apartado. */
+  apartadoId?: string
 }
 
 /**
@@ -48,9 +61,7 @@ export async function guardarVenta(datos: DatosVenta): Promise<Venta> {
     const caja = await cajaAbierta()
     if (!caja) throw new Error('No hay caja abierta')
 
-    const registro = await db.meta.get(CLAVE_FOLIO)
-    const folio = typeof registro?.valor === 'number' ? registro.valor : 1
-    await db.meta.put({ clave: CLAVE_FOLIO, valor: folio + 1 })
+    const folio = await siguienteNumero(CLAVE_FOLIO)
 
     const venta: Venta = {
       id: crypto.randomUUID(),
@@ -62,6 +73,7 @@ export async function guardarVenta(datos: DatosVenta): Promise<Venta> {
       total,
       pagos: datos.pagos,
       cambio: datos.cambio,
+      ...(datos.apartadoId ? { apartadoId: datos.apartadoId } : {}),
       sincronizada: 0,
     }
     await db.ventas.add(venta)
@@ -96,21 +108,35 @@ export async function registrarGasto(concepto: string, monto: number, nota?: str
   })
 }
 
+/** Lo de los apartados que entra al corte de una caja (también lo usa la pantalla de Corte). */
+export async function apartadosDeCaja(cajaId: string): Promise<ApartadosDelCorte> {
+  const abonos = await db.abonos.where('cajaId').equals(cajaId).toArray()
+  const canceladosAqui = (await db.apartados.where('estado').equals('cancelado').toArray()).filter(
+    (a) => a.canceladoCajaId === cajaId,
+  )
+  let retenidos = 0
+  for (const a of canceladosAqui) {
+    retenidos += (await db.abonos.where('apartadoId').equals(a.id).toArray()).reduce((s, x) => s + x.monto, 0)
+  }
+  return { abonos, retenidos }
+}
+
 export async function cerrarCaja(efectivoContado: number): Promise<Caja> {
   if (!Number.isInteger(efectivoContado) || efectivoContado < 0) {
     throw new Error('El efectivo contado no es válido')
   }
-  return db.transaction('rw', db.cajas, db.ventas, db.gastos, async () => {
+  return db.transaction('rw', [db.cajas, db.ventas, db.gastos, db.apartados, db.abonos], async () => {
     const caja = await cajaAbierta()
     if (!caja) throw new Error('No hay caja abierta')
-    const [ventas, gastos] = await Promise.all([
+    const [ventas, gastos, apartados] = await Promise.all([
       db.ventas.where('cajaId').equals(caja.id).toArray(),
       db.gastos.where('cajaId').equals(caja.id).toArray(),
+      apartadosDeCaja(caja.id),
     ])
     const cerrada: Caja = {
       ...caja,
       cerradaEn: Date.now(),
-      corte: calcularCorte(caja, ventas, gastos, efectivoContado),
+      corte: calcularCorte(caja, ventas, gastos, efectivoContado, apartados),
       sincronizada: 0,
     }
     await db.cajas.put(cerrada)
