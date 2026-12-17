@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ActivarAvisos } from '../../componentes/ActivarAvisos'
 import { Modal } from '../../componentes/Modal'
 import { TecladoMonto, textoACentavos } from '../../componentes/TecladoMonto'
 import { IconoImpresora } from '../../componentes/IconoImpresora'
@@ -16,7 +17,7 @@ import {
   tarjeta,
   textoError,
 } from '../../componentes/estilos'
-import type { FormaPago } from '../../lib/dominio/tipos'
+import type { Apartado, FormaPago } from '../../lib/dominio/tipos'
 import {
   FORMAS_ABONO,
   anticipos,
@@ -36,6 +37,7 @@ import {
   cancelarApartado,
   marcarComprobanteImpreso,
 } from '../../lib/db/apartados.repo'
+import { avisarApartadoGuardado } from '../../lib/avisos/notificaciones'
 import { useApartado } from '../../lib/hooks/useCaja'
 import { useImpresora } from '../../lib/hooks/impresora'
 import { bytesTicket } from '../../lib/impresora/escpos'
@@ -178,6 +180,7 @@ export default function DetalleApartado() {
       </section>
 
       <section className={`${tarjeta} space-y-3 self-start`}>
+        {abierto && <ActivarAvisos alActivar={() => void avisarApartadoGuardado(apartado)} />}
         <button
           type="button"
           onClick={imprimirComprobante}
@@ -226,7 +229,7 @@ export default function DetalleApartado() {
           />
         </Modal>
       )}
-      {dialogo === 'fecha' && <DialogoFecha apartadoId={apartado.id} actual={apartado.fechaEntrega} onCerrar={() => setDialogo(null)} />}
+      {dialogo === 'fecha' && <DialogoFecha apartado={apartado} onCerrar={() => setDialogo(null)} />}
       {dialogo === 'cancelar' && <DialogoCancelar apartadoId={apartado.id} dejado={dejado} onCerrar={() => setDialogo(null)} />}
 
       {panel && (
@@ -325,15 +328,17 @@ function DialogoAbono({ apartadoId, saldo, onCerrar }: { apartadoId: string; sal
   )
 }
 
-function DialogoFecha({ apartadoId, actual, onCerrar }: { apartadoId: string; actual: number; onCerrar: () => void }) {
-  const [fecha, setFecha] = useState(msAFecha(actual))
+function DialogoFecha({ apartado, onCerrar }: { apartado: Apartado; onCerrar: () => void }) {
+  const [fecha, setFecha] = useState(msAFecha(apartado.fechaEntrega))
   const [error, setError] = useState<string | null>(null)
   const ms = fechaAMs(fecha)
 
   async function guardar() {
     if (ms == null) return
     try {
-      await cambiarFechaEntrega(apartadoId, ms)
+      await cambiarFechaEntrega(apartado.id, ms)
+      // La notificación de la tablet se actualiza con la fecha nueva.
+      void avisarApartadoGuardado({ ...apartado, fechaEntrega: ms })
       onCerrar()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cambiar la fecha')

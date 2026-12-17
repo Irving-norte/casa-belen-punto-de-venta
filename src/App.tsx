@@ -3,6 +3,7 @@ import { BarraVentas } from './componentes/BarraVentas'
 import AvisoActualizacion from './componentes/AvisoActualizacion'
 import BotonImpresora from './componentes/BotonImpresora'
 import IndicadorHoja from './componentes/IndicadorHoja'
+import { useAvisosDeApartados } from './lib/hooks/avisosApartados'
 import { useCajaAbierta } from './lib/hooks/useCaja'
 import { formatearHora } from './lib/formato'
 import { ES_QA } from './lib/entorno'
@@ -30,6 +31,7 @@ const NAV = [
 
 export default function App() {
   const caja = useCajaAbierta()
+  useAvisosDeApartados()
 
   return (
     <div className="flex h-full flex-col">

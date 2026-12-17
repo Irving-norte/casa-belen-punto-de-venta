@@ -45,6 +45,8 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
           navigateFallback: BASE + 'index.html',
           cleanupOutdatedCaches: true,
+          // Notificaciones de apartados: al tocarlas se abre el apartado.
+          importScripts: ['avisos-sw.js'],
         },
       }),
     ],

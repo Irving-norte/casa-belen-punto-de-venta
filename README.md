@@ -61,6 +61,19 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   «Abonos de apartados» (protocolo 2); lo que la dueña marca en «Producción» se
   ve en la tablet. El teléfono del cliente es opcional y solo se guarda en esa
   pestaña. Detalle de la hoja en `apps-script/README.md`.
+- **Avisos de apartados** como notificaciones de la tablet (panel y pantalla de
+  inicio de Android): una por cada apartado, con su título y los días que faltan
+  para la entrega («Faltan 3 días · entrega jue 24 dic», «Entrega mañana»,
+  «Entrega hoy», «Vencido hace 2 días»). Salen al guardar el apartado y al
+  cambiar su fecha, y una vez al día al abrir la app para lo que se entrega en
+  una semana o ya venció (lo más lejano solo avisa al guardarse). Tocar la
+  notificación abre el apartado; al entregarlo o cancelarlo se retira. Android
+  pide el permiso una vez: botón «Activar avisos» en Apartados. Con el permiso
+  bloqueado la app explica dónde activarlo. Solo es un recordatorio: se calcula
+  de los apartados ya guardados y no toca pagos, ventas ni el corte. Límite: las
+  notificaciones las genera la propia app, así que llegan al guardar y cuando la
+  app se abre o vuelve al frente; con la app cerrada todo el día no hay quien las
+  mande (haría falta un servidor de notificaciones push).
 - **Vinculación** con un enlace que genera la hoja (Casa Belén → Vincular
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin

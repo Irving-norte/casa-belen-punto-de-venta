@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { ActivarAvisos } from '../../componentes/ActivarAvisos'
 import { botonPrimario, campoTexto, etiquetaAviso, opcion, tarjeta } from '../../componentes/estilos'
 import type { Apartado } from '../../lib/dominio/tipos'
 import {
@@ -41,6 +42,8 @@ export default function Apartados() {
           + Nuevo apartado
         </button>
       </div>
+
+      <ActivarAvisos avisarBloqueo className="corto:py-2" />
 
       <div className="flex flex-wrap items-center gap-2">
         <input

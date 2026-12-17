@@ -72,6 +72,28 @@ export function diasParaEntrega(fechaEntrega: number, ahora = Date.now()): numbe
   return Math.round((inicioDelDia(fechaEntrega) - inicioDelDia(ahora)) / 86_400_000)
 }
 
+export interface AvisoApartado {
+  /** El título del pedido. */
+  titulo: string
+  /** «Faltan 3 días · entrega jue 24 dic» */
+  cuerpo: string
+}
+
+/** Lo que dice la notificación de un apartado: su título y los días que faltan con la fecha de entrega. */
+export function avisoDeApartado(apartado: Pick<Apartado, 'titulo' | 'fechaEntrega'>, ahora = Date.now()): AvisoApartado {
+  const dias = diasParaEntrega(apartado.fechaEntrega, ahora)
+  const fecha = fechaEntregaCorta(apartado.fechaEntrega)
+  const cuerpo =
+    dias < 0
+      ? `Vencido hace ${-dias} ${-dias === 1 ? 'día' : 'días'} · era para el ${fecha}`
+      : dias === 0
+        ? `Entrega hoy · ${fecha}`
+        : dias === 1
+          ? `Entrega mañana · ${fecha}`
+          : `Faltan ${dias} días · entrega ${fecha}`
+  return { titulo: apartado.titulo, cuerpo }
+}
+
 export type GrupoEntrega = 'vencidos' | 'hoy' | 'semana' | 'despues'
 
 export const NOMBRE_GRUPO: Record<GrupoEntrega, string> = {

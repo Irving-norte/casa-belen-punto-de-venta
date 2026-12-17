@@ -22,6 +22,7 @@ import {
 import { formatear } from '../../lib/dominio/dinero'
 import { NOMBRE_FORMA } from '../../lib/dominio/pagos'
 import { crearApartado } from '../../lib/db/apartados.repo'
+import { avisarApartadoGuardado } from '../../lib/avisos/notificaciones'
 
 const ATAJOS_FECHA = [
   { texto: 'Mañana', dias: 1 },
@@ -70,6 +71,7 @@ export default function NuevoApartado() {
         fechaEntrega: fecha,
         anticipo: { forma, monto: centavosAnticipo, referencia },
       })
+      void avisarApartadoGuardado(apartado)
       navegar(`/apartados/${apartado.id}`, { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo registrar el apartado')
