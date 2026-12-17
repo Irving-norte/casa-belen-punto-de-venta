@@ -42,9 +42,9 @@ export default function App() {
           QA · datos de prueba — no usar para ventas reales
         </div>
       )}
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-linea bg-vela px-4 py-2 corto:py-1 lg:gap-x-4">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-linea bg-vela px-3 py-2 corto:py-1 lg:gap-x-4 lg:px-4">
         <div className="flex items-center gap-2">
-          <img src={`${import.meta.env.BASE_URL}icons/marca.png`} alt="" className="h-8 w-auto" />
+          <img src={`${import.meta.env.BASE_URL}icons/marca.png`} alt="" className="h-8 w-auto corto:h-7" />
           <div className="leading-tight">
             <p className="text-[11px] tracking-[0.14em] text-barro max-lg:hidden">CASA BELÉN</p>
             <p className="text-sm font-medium max-lg:sr-only">Punto de venta</p>
@@ -59,7 +59,7 @@ export default function App() {
                 to={a}
                 end={a === '/'}
                 className={({ isActive }) =>
-                  'border-b-3 px-2.5 py-2 text-sm corto:py-1.5 lg:px-4 ' +
+                  'border-b-3 px-2 py-2 text-sm corto:py-1.5 lg:px-4 ' +
                   (isActive
                     ? 'rounded-t-lg border-terracota-500 font-semibold text-espresso'
                     : 'rounded-lg border-transparent text-barro hover:bg-manteca hover:text-espresso active:bg-linea')
@@ -71,7 +71,7 @@ export default function App() {
           </nav>
         )}
 
-        <div className="ml-auto flex items-center gap-2 text-xs text-barro lg:gap-3">
+        <div className="ml-auto flex items-center gap-1.5 text-xs text-barro lg:gap-3">
           <BotonImpresora />
           <IndicadorHoja />
           {caja && (
