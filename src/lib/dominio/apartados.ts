@@ -99,6 +99,20 @@ export function agruparPorEntrega(apartados: Apartado[], ahora = Date.now()): { 
     .filter((g) => g.apartados.length > 0)
 }
 
+/** Cuántos días de anticipación cuenta una entrega como urgente. */
+export const DIAS_URGENTE = 7
+
+/**
+ * Entregas urgentes: apartados abiertos cuya entrega ya venció, es hoy o cae en
+ * los próximos `DIAS_URGENTE` días. Del más próximo al más lejano. Solo lee:
+ * no toca abonos, precios ni nada que entre al corte.
+ */
+export function entregasUrgentes(apartados: Apartado[], ahora = Date.now()): Apartado[] {
+  return apartados
+    .filter((a) => a.estado === 'abierto' && diasParaEntrega(a.fechaEntrega, ahora) <= DIAS_URGENTE)
+    .sort((a, b) => a.fechaEntrega - b.fechaEntrega || a.folio - b.folio)
+}
+
 /** Busca por folio, cliente o título (sin importar acentos ni mayúsculas). */
 export function coincideBusqueda(apartado: Apartado, busqueda: string): boolean {
   const q = normalizarBusqueda(busqueda)

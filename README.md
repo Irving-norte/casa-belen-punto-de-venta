@@ -61,6 +61,13 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   «Abonos de apartados» (protocolo 2); lo que la dueña marca en «Producción» se
   ve en la tablet. El teléfono del cliente es opcional y solo se guarda en esa
   pestaña. Detalle de la hoja en `apps-script/README.md`.
+- **Campana de entregas** en el encabezado (con la caja abierta, en todas las
+  pantallas): el número son los apartados abiertos con entrega vencida, de hoy
+  o de los próximos 7 días; al tocarla se despliega la lista (título y fecha de
+  entrega, ordenada por fecha) y cada renglón abre el apartado. El número baja
+  solo cuando el apartado se entrega o se cancela. Se calcula con los datos de
+  la tablet (funciona sin internet) y se recalcula al cambiar de día. Solo lee:
+  no toca abonos, ventas ni el corte.
 - **Vinculación** con un enlace que genera la hoja (Casa Belén → Vincular
   tablet). La clave no está en el código: la app es pública.
 - **Indicador** en el encabezado («Hoja al día», «2 por subir», «Sin
