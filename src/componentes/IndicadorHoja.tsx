@@ -45,7 +45,7 @@ export default function IndicadorHoja() {
       to="/sincronizacion"
       data-testid="estado-hoja"
       data-tono={tono}
-      className={`rounded-full px-3 py-1 font-semibold active:bg-linea-fuerte ${colores}`}
+      className={`rounded-full px-2 py-1 font-semibold active:bg-linea-fuerte lg:px-3 ${colores}`}
     >
       {texto}
     </Link>

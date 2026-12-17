@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { apartadosDeCaja, cajaAbierta } from '../db/caja.repo'
@@ -64,4 +65,37 @@ export function useAnticiposPorApartado() {
     await db.abonos.each((a) => porApartado.set(a.apartadoId, (porApartado.get(a.apartadoId) ?? 0) + a.monto))
     return porApartado
   }, [])
+}
+
+/**
+ * Cambia cuando empieza un día nuevo (medianoche, o al volver a la app si la
+ * tablet estuvo dormida): sirve para recalcular lo que depende de «hoy» en una
+ * app que se queda abierta de un día para otro.
+ */
+export function useDiaActual(): string {
+  const [dia, setDia] = useState(() => new Date().toDateString())
+  useEffect(() => {
+    const revisar = () => setDia(new Date().toDateString())
+    let temporizador: ReturnType<typeof setTimeout>
+    const programar = () => {
+      const manana = new Date()
+      manana.setHours(24, 0, 1, 0)
+      temporizador = setTimeout(() => {
+        revisar()
+        programar()
+      }, manana.getTime() - Date.now())
+    }
+    programar()
+    const alVolver = () => document.visibilityState === 'visible' && revisar()
+    document.addEventListener('visibilitychange', alVolver)
+    window.addEventListener('focus', revisar)
+    window.addEventListener('pageshow', revisar)
+    return () => {
+      clearTimeout(temporizador)
+      document.removeEventListener('visibilitychange', alVolver)
+      window.removeEventListener('focus', revisar)
+      window.removeEventListener('pageshow', revisar)
+    }
+  }, [])
+  return dia
 }

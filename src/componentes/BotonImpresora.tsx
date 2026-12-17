@@ -19,7 +19,7 @@ export default function BotonImpresora() {
         type="button"
         onClick={() => setAbierto(true)}
         data-testid="boton-impresora"
-        className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold hover:bg-linea active:bg-linea-fuerte ${tono}`}
+        className={`flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold hover:bg-linea lg:px-3 active:bg-linea-fuerte ${tono}`}
       >
         <IconoImpresora className="h-4 w-4" />
         {!revisada || elegida ? 'Impresora' : 'Sin impresora'}
