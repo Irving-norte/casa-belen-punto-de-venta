@@ -1,4 +1,16 @@
-import type { Abono, Apartado, Caja, Catalogo, EstadoReporte, Existencias, Gasto, ProduccionApartado, Venta } from '../dominio/tipos'
+import type {
+  Abono,
+  Apartado,
+  Caja,
+  Catalogo,
+  Categoria,
+  EstadoReporte,
+  Existencias,
+  Gasto,
+  Precio,
+  ProduccionApartado,
+  Venta,
+} from '../dominio/tipos'
 import type { Entorno } from '../entorno'
 
 /**
@@ -8,7 +20,7 @@ import type { Entorno } from '../entorno'
  * La tablet manda POST con cuerpo text/plain (JSON): así el navegador no
  * hace la consulta previa de CORS, que Apps Script no contesta.
  */
-export const VERSION_PROTOCOLO = 2
+export const VERSION_PROTOCOLO = 3
 
 /** Lo que se sube de cada registro. Lo del ticket (y el teléfono de ventas viejas) NO sale de la tablet. */
 export type VentaParaHoja = Omit<Venta, 'sincronizada' | 'ticketImpresoEn' | 'telefonoCliente' | 'ticketEnviadoEn'>
@@ -37,9 +49,24 @@ export interface Pendientes {
  * - sincronizar: sube lo pendiente; regresa catálogo, existencias y reportes.
  * - reporte:     manda (otra vez) el reporte por correo de una caja.
  */
-export type Accion = 'estado' | 'sincronizar' | 'reporte'
+export type Accion = 'estado' | 'sincronizar' | 'reporte' | 'catalogo' | 'producto' | 'inventario' | 'existencias'
 
-export type DatosPeticion = Pendientes | { cajaId: string }
+/** «producto»: lo que se guarda de un producto desde la pantalla Catálogo (protocolo 3). */
+export interface ProductoAGuardar {
+  /** Sin ID = producto nuevo (el script lo genera). */
+  id?: string
+  nombre: string
+  categoriaId: string
+  precio: Precio
+  variantes: string[]
+  activo: boolean
+  /** «Actualizado» que tenía el producto al abrirlo (null si nadie lo había tocado). Solo al editar. */
+  esperado?: number | null
+  /** true = guardar aunque el producto haya cambiado en la hoja. */
+  forzar?: boolean
+}
+
+export type DatosPeticion = Pendientes | { cajaId: string } | ProductoAGuardar
 
 export interface Peticion {
   version: number
@@ -53,6 +80,23 @@ export interface ErrorDeCatalogo {
   pestana: string
   fila: number
   mensaje: string
+}
+
+/** Un producto de la hoja como lo ve la pantalla Catálogo: activo o no, con o sin error de precio. */
+export interface ProductoDeHoja {
+  id: string
+  nombre: string
+  categoriaId: string
+  activo: boolean
+  variantes: string[]
+  /** Se llenan solo en la hoja (la app los muestra, no los edita). */
+  articulo: string
+  descuenta: string
+  /** «Actualizado» de la hoja, en ms (null = nadie lo ha tocado). */
+  actualizado: number | null
+  precio?: Precio
+  /** Por qué el precio de la hoja no sirve (el producto no se vende hasta corregirlo). */
+  error?: string
 }
 
 export interface Rechazado {
@@ -78,6 +122,13 @@ export interface RespuestaOk {
   reportes?: Record<string, EstadoReporte>
   // Solo en «reporte»:
   reporte?: EstadoReporte
+  // Solo en «catalogo» y «producto» (protocolo 3):
+  categorias?: Categoria[]
+  productos?: ProductoDeHoja[]
+  /** «producto»: el producto ya guardado. */
+  producto?: ProductoDeHoja
+  /** «producto»: renglones nuevos de Existencias que nacieron por las variantes. */
+  existenciasNuevas?: number
 }
 
 /** Errores que reporta el script. */
@@ -91,11 +142,16 @@ export type ErrorDelScript =
   | 'interno'
   | 'sin-corte'
   | 'correo'
+  | 'producto'
+  | 'no-existe'
+  | 'conflicto'
 
 export interface RespuestaFallo {
   ok: false
   error: ErrorDelScript
   mensaje: string
+  /** «conflicto»: cómo está el producto ahora en la hoja. */
+  producto?: ProductoDeHoja
 }
 
 export type Respuesta = RespuestaOk | RespuestaFallo

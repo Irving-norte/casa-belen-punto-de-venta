@@ -19,10 +19,12 @@ export default function BotonImpresora() {
         type="button"
         onClick={() => setAbierto(true)}
         data-testid="boton-impresora"
+        aria-label={!revisada || elegida ? 'Impresora' : 'Sin impresora'}
         className={`flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold hover:bg-linea lg:px-3 active:bg-linea-fuerte ${tono}`}
       >
         <IconoImpresora className="h-4 w-4" />
-        {!revisada || elegida ? 'Impresora' : 'Sin impresora'}
+        {/* En la tablet solo el icono (hay seis pestañas); el texto sigue para lectores de pantalla. */}
+        <span className="max-lg:sr-only">{!revisada || elegida ? 'Impresora' : 'Sin impresora'}</span>
       </button>
       {abierto && <PanelImpresora onCerrar={() => setAbierto(false)} />}
     </>
