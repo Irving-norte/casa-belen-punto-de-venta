@@ -32,6 +32,12 @@
  *    mismo que el menú «Registrar entradas, conteos y traspasos», para usarla
  *    desde el celular (donde los menús no aparecen). Necesita un disparador
  *    instalable: Casa Belén → Activar casilla de registro, una vez desde la PC.
+ *  - Catálogo desde la app (protocolo 3): la tablet, con internet, agrega y edita
+ *    productos (pestaña Productos), cuenta existencias de la tienda y cambia sus
+ *    Mínimos. «Artículo» y «Descuenta» se quedan en la hoja. La columna
+ *    «Actualizado» de Productos guarda cuándo se tocó cada renglón (la llena el
+ *    script al guardar desde la app y el disparador onEdit al editar a mano):
+ *    así la app avisa si el producto cambió en la hoja desde que se abrió.
  *  - Apartados (pedidos con anticipo): la tablet sube el apartado, sus abonos
  *    y la venta de la entrega; la hoja los guarda en Apartados y Abonos de
  *    apartados. «Producción» y «Notas» de Apartados las escribe la dueña en la
@@ -40,11 +46,13 @@
 
 /**
  * Versión más nueva del protocolo con la tablet. La hoja acepta también la 1
- * (la app de antes de los apartados) y contesta con la versión que recibe,
- * así el script se puede publicar ANTES de actualizar la app.
+ * (la app de antes de los apartados) y la 2 (antes del catálogo en la app) y
+ * contesta con la versión que recibe, así el script se puede publicar ANTES
+ * de actualizar la app. El protocolo 3 agrega las acciones «catalogo»,
+ * «producto», «inventario» y «existencias».
  */
-var VERSION_PROTOCOLO = 2;
-var VERSIONES_ACEPTADAS = [1, 2];
+var VERSION_PROTOCOLO = 3;
+var VERSIONES_ACEPTADAS = [1, 2, 3];
 /** Versión de la petición que se está atendiendo (cada llamada a doPost empieza de nuevo). */
 var versionDeLaPeticion = VERSION_PROTOCOLO;
 /**
@@ -52,7 +60,7 @@ var versionDeLaPeticion = VERSION_PROTOCOLO;
  * muestra: si no es la que se acaba de pegar, falta publicar una Nueva
  * versión en la implementación que usa la tablet. Cámbiala en cada cambio.
  */
-var REVISION_SCRIPT = '2026-12-12 · apartados';
+var REVISION_SCRIPT = '2026-12-19 · catálogo en la app';
 
 var URL_APP = {
   produccion: 'https://irving-norte.github.io/casa-belen-punto-de-venta/',
@@ -101,7 +109,7 @@ var TABLAS = {
   productos: {
     nombre: 'Productos',
     columnas: ['ID', 'Categoría', 'Nombre', 'Precio General', 'Precio Alumno', 'Precio mínimo',
-      'Precio máximo', 'Variantes', 'Artículo', 'Descuenta', 'Activo'],
+      'Precio máximo', 'Variantes', 'Artículo', 'Descuenta', 'Activo', 'Actualizado'],
   },
   categorias: { nombre: 'Categorías', columnas: ['ID', 'Nombre'] },
   existencias: {
@@ -179,6 +187,8 @@ var REPORTE_FALLO = 'No se envió: ';
 /** Columnas de Ventas y Cortes que llegaron con los apartados (base 0). Las hojas viejas las reciben solas. */
 var COLUMNA_ANTICIPO_VENTA = 12;
 var COLUMNA_ANTICIPOS = 15;
+/** Índice (base 0) de «Actualizado» en Productos (columna L). */
+var COLUMNA_ACTUALIZADO = 11;
 /** Apartados: columnas que escribe la tablet (A:Q) y las dos que escribe la dueña. */
 var COLUMNA_APARTADO_SUBIDO = 16;
 var COLUMNA_PRODUCCION = 17;
@@ -189,6 +199,14 @@ var PRODUCCION = { enProduccion: 'En producción', listo: 'Listo' };
 var PREFIJO_LINEA_PEDIDO = 'apartado:';
 
 /** Orden de las pestañas en la hoja. */
+/** Acciones del protocolo 3 que atiende atenderCatalogo. */
+var ACCIONES_DE_CATALOGO = ['catalogo', 'producto', 'inventario', 'existencias'];
+var LIMITE_NOMBRE_PRODUCTO = 80;
+var LIMITE_NOMBRE_VARIANTE = 40;
+var LIMITE_VARIANTES = 30;
+var LIMITE_OPERACIONES = 200;
+var PREFIJO_NOTA_CONTEO = 'Conteo: ';
+
 var ORDEN_TABLAS = ['productos', 'categorias', 'existencias', 'movimientos', 'ventas', 'detalle',
   'pagos', 'gastos', 'cortes', 'apartados', 'abonos', 'bodega', 'traspasos', 'equivalencias', 'movBodega'];
 
@@ -679,6 +697,10 @@ function atender(p) {
 
   if (p.accion === 'estado') return base;
   if (p.accion === 'sincronizar') return conCandado(function () { return sincronizar(p.datos || {}, base); });
+  if (ACCIONES_DE_CATALOGO.indexOf(p.accion) >= 0) {
+    if (p.version < 3) return fallo('version', 'Esta acción necesita la app más nueva (protocolo 3)');
+    return conCandado(function () { return atenderCatalogo(p.accion, p.datos || {}, base); });
+  }
   if (p.accion === 'reporte') {
     var cajaId = p.datos && p.datos.cajaId;
     if (!esId(cajaId)) return fallo('datos', 'Falta la caja del reporte');
@@ -826,7 +848,7 @@ function sembrarCatalogoInicial() {
 
 function darFormato(libro) {
   var formatos = {
-    productos: { 'D2:G': FORMATO_DINERO, 'J2:J': '0.###' },
+    productos: { 'D2:G': FORMATO_DINERO, 'J2:J': '0.###', 'L2:L': FORMATO_FECHA },
     existencias: { 'E2:F': '#,##0.###', 'H2:I': '#,##0.###' },
     movimientos: { 'B2:B': FORMATO_FECHA, 'G2:G': '#,##0.###' },
     ventas: { 'C2:C': FORMATO_FECHA, 'G2:K': FORMATO_DINERO, 'L2:L': FORMATO_FECHA, 'M2:M': FORMATO_DINERO },
@@ -875,6 +897,11 @@ function darFormato(libro) {
     'Descuenta: cuánto resta cada venta de la existencia del artículo (p. ej. 1000 g). Vacío = 1.',
   );
   productos.getRange('H1').setNote('Variantes: separadas por coma (p. ej. «Amarillo, Azul, Rojo»).');
+  productos.getRange('L1').setNote(
+    'Actualizado: cuándo se tocó este renglón. Lo llena solo el script (al guardar desde la app) y el ' +
+      'disparador de edición (al escribir aquí). No lo cambies: la app lo usa para avisar si un producto ' +
+      'cambió en la hoja.',
+  );
 
   var existencias = hoja('existencias');
   existencias.hideColumns(1);
@@ -1529,6 +1556,336 @@ function registrarEntradasYConteos() {
     repararFormulasExistencias();
     return r;
   });
+}
+
+// ===========================================================================
+// Catálogo desde la app (protocolo 3)
+// ===========================================================================
+//
+// La tablet, con internet, lee y edita Productos, cuenta las existencias de la
+// tienda y cambia sus Mínimos. Todo pasa bajo el candado y con las mismas
+// reglas que la hoja (leerPrecio, categorías que existan, etc.). Lo que la
+// tablet no toca: Artículo y Descuenta (se ven, no se editan), la bodega y el
+// borrado de productos (se desactivan con Activo = No).
+
+function atenderCatalogo(accion, datos, base) {
+  if (accion === 'catalogo') return Object.assign({}, base, leerCatalogoParaLaApp());
+  if (accion === 'producto') return guardarProductoDeLaApp(datos, base);
+  if (accion === 'inventario') return Object.assign({}, base, { inventario: inventarioDeLaHoja() });
+  return registrarExistenciasDeLaApp(datos, base);
+}
+
+/**
+ * Sello «Actualizado» de una celda, en milisegundos (null si está vacía o no
+ * es una fecha). Se compara en segundos: la hoja guarda la fecha con menos
+ * precisión que un milisegundo.
+ */
+function selloDeCelda(valor) {
+  return esFechaDeHoja(valor) ? valor.getTime() : null;
+}
+
+function mismoSello(a, b) {
+  var segundos = function (v) { return v === null || v === undefined || isNaN(Number(v)) ? 0 : Math.floor(Number(v) / 1000); };
+  return segundos(a) === segundos(b);
+}
+
+function listaDeVariantes(valor) {
+  return texto(valor).split(',').map(texto).filter(function (v, j, todas) {
+    return v && todas.indexOf(v) === j;
+  });
+}
+
+/** Un renglón de Productos como lo ve la app (activo o no, con o sin error). */
+function productoParaLaApp(f, categoriaPorNombre) {
+  var p = {
+    id: texto(f[0]),
+    nombre: texto(f[2]),
+    categoriaId: categoriaPorNombre[normalizar(f[1])] || '',
+    activo: normalizar(f[10]) !== 'no',
+    variantes: listaDeVariantes(f[7]),
+    articulo: texto(f[8]),
+    descuenta: texto(f[9]),
+    actualizado: selloDeCelda(f[COLUMNA_ACTUALIZADO]),
+  };
+  var precio = leerPrecio(f);
+  if (precio.error) p.error = precio.error;
+  else p.precio = precio.precio;
+  if (!p.categoriaId) p.error = 'la categoría «' + texto(f[1]) + '» no existe en Categorías';
+  return p;
+}
+
+/** Categorías y TODOS los productos (también los inactivos y los que tienen error). */
+function leerCatalogoParaLaApp() {
+  var catalogo = construirCatalogo(); // también completa los ID que falten
+  var porNombre = {};
+  catalogo.categorias.forEach(function (c) { porNombre[normalizar(c.nombre)] = c.id; });
+  var productos = [];
+  leerTabla('productos').filas.forEach(function (f) {
+    if (!texto(f[0]) || !texto(f[2])) return;
+    productos.push(productoParaLaApp(f, porNombre));
+  });
+  return { categorias: catalogo.categorias, productos: productos, errores: catalogo.errores };
+}
+
+/** Precio de la app (centavos) → renglón de la hoja (pesos) o un mensaje de error. */
+function precioDeLaApp(precio) {
+  if (!precio || typeof precio !== 'object') return { error: 'Falta el precio' };
+  var cs = function (n) { return esEntero(n) && n >= 0 ? n : null; };
+  if (precio.tipo === 'fijo') {
+    var general = cs(precio.centavos);
+    if (general === null || general <= 0) return { error: 'Falta el precio' };
+    return { columnas: [pesos(general), '', '', ''] };
+  }
+  if (precio.tipo === 'tarifas') {
+    var g = cs(precio.general);
+    var a = cs(precio.alumno);
+    if (g === null || g <= 0) return { error: 'Falta el precio general' };
+    if (a === null || a <= 0) return { error: 'Falta el precio alumno' };
+    if (a === g) return { error: 'El precio alumno es igual al general: usa precio fijo' };
+    return { columnas: [pesos(g), pesos(a), '', ''] };
+  }
+  if (precio.tipo === 'variable') {
+    var min = cs(precio.minimo);
+    var max = cs(precio.maximo);
+    if (min === null || min <= 0) return { error: 'Falta el precio mínimo' };
+    if (max === null || max <= 0) return { error: 'Falta el precio máximo' };
+    if (max < min) {
+      return { error: 'El precio máximo (' + dinero(max) + ') debe ser mayor que el mínimo (' + dinero(min) + ')' };
+    }
+    return { columnas: ['', '', pesos(min), pesos(max)] };
+  }
+  return { error: 'Tipo de precio desconocido' };
+}
+
+/**
+ * Crea (sin `id`) o edita (con `id`) un producto. Edición: `esperado` es el
+ * «Actualizado» que la app tenía al abrir el producto; si en la hoja es otro,
+ * contesta error «conflicto» con la versión actual, salvo que llegue
+ * `forzar: true` (gana la última edición). Una creación repetida (mismo
+ * nombre en la categoría) se rechaza.
+ */
+function guardarProductoDeLaApp(d, base) {
+  var errorDe = function (mensaje) { return fallo('producto', mensaje); };
+  if (!d || typeof d !== 'object') return errorDe('Faltan los datos del producto');
+  var nombre = texto(d.nombre);
+  if (!nombre) return errorDe('Falta el nombre');
+  if (nombre.length > LIMITE_NOMBRE_PRODUCTO) {
+    return errorDe('El nombre es demasiado largo (máximo ' + LIMITE_NOMBRE_PRODUCTO + ' letras)');
+  }
+  var catalogo = construirCatalogo(); // completa los ID que falten antes de buscar
+  var categoria = catalogo.categorias.filter(function (c) { return c.id === d.categoriaId; })[0];
+  if (!categoria) return errorDe('Elige una categoría que exista');
+
+  var variantes = [];
+  var vistas = {};
+  var mala = null;
+  lista(d.variantes).forEach(function (v) {
+    var t = texto(v);
+    if (!t || mala) return;
+    if (t.indexOf(',') >= 0) mala = 'Una variante no puede llevar coma: «' + t + '»';
+    else if (t.length > LIMITE_NOMBRE_VARIANTE) mala = 'La variante «' + t.slice(0, 20) + '…» es demasiado larga';
+    else if (vistas[normalizar(t)]) mala = 'La variante «' + t + '» está repetida';
+    vistas[normalizar(t)] = true;
+    variantes.push(t);
+  });
+  if (mala) return errorDe(mala);
+  if (variantes.length > LIMITE_VARIANTES) return errorDe('Demasiadas variantes (máximo ' + LIMITE_VARIANTES + ')');
+
+  var precio = precioDeLaApp(d.precio);
+  if (precio.error) return errorDe(precio.error);
+  var activo = d.activo !== false;
+
+  var t = leerTabla('productos');
+  var editando = d.id !== undefined && d.id !== null && d.id !== '';
+  var indice = -1;
+  if (editando) {
+    t.filas.forEach(function (f, i) { if (texto(f[0]) === texto(d.id)) indice = i; });
+    if (indice < 0) return fallo('no-existe', 'Ese producto ya no está en la hoja');
+  }
+  var repetido = t.filas.some(function (f, i) {
+    return i !== indice && normalizar(f[2]) === normalizar(nombre) && normalizar(f[1]) === normalizar(categoria.nombre);
+  });
+  if (repetido) return errorDe('Ya existe «' + nombre + '» en ' + categoria.nombre);
+
+  var porNombre = {};
+  catalogo.categorias.forEach(function (c) { porNombre[normalizar(c.nombre)] = c.id; });
+  var ahora = new Date();
+  var idFinal;
+  if (editando) {
+    var fila = t.filas[indice];
+    var actual = selloDeCelda(fila[COLUMNA_ACTUALIZADO]);
+    if (d.forzar !== true && !mismoSello(actual, d.esperado)) {
+      return Object.assign({}, fallo('conflicto', 'Este producto cambió en la hoja'), {
+        producto: productoParaLaApp(fila, porNombre),
+      });
+    }
+    idFinal = texto(fila[0]);
+    var numFila = indice + 2;
+    t.hoja.getRange(numFila, 2, 1, 7).setValues([[celda(categoria.nombre), celda(nombre)].concat(precio.columnas, [celda(variantes.join(', '))])]);
+    t.hoja.getRange(numFila, 11, 1, 2).setValues([[activo ? 'Sí' : 'No', ahora]]);
+  } else {
+    var usados = {};
+    t.filas.forEach(function (f) { usados[texto(f[0])] = true; });
+    var raiz = slug(categoria.id + '-' + nombre) || 'producto';
+    idFinal = raiz;
+    for (var n = 2; usados[idFinal]; n++) idFinal = raiz + '-' + n;
+    escribirFilas(t.hoja, [[idFinal, celda(categoria.nombre), celda(nombre)].concat(
+      precio.columnas, [celda(variantes.join(', ')), '', '', activo ? 'Sí' : 'No', ahora])]);
+  }
+
+  // Un producto nuevo (o con variantes nuevas) estrena renglones en Existencias.
+  var nuevas = asegurarExistencias(construirCatalogo());
+  var leido = leerCatalogoParaLaApp();
+  var producto = leido.productos.filter(function (p) { return p.id === idFinal; })[0];
+  return Object.assign({}, base, {
+    producto: producto,
+    categorias: leido.categorias,
+    productos: leido.productos,
+    existenciasNuevas: nuevas,
+  });
+}
+
+/** Fecha (ms) del último conteo de cada clave: el último Ajuste cuya nota empieza con «Conteo: ». */
+function ultimosConteos() {
+  var ultimos = {};
+  leerTabla('movimientos').filas.forEach(function (f) {
+    if (normalizar(f[2]) !== 'ajuste' || texto(f[9]).indexOf(PREFIJO_NOTA_CONTEO) !== 0) return;
+    var clave = texto(f[3]);
+    var cuando = selloDeCelda(f[1]);
+    if (!clave || cuando === null) return;
+    if (!ultimos[clave] || cuando > ultimos[clave]) ultimos[clave] = cuando;
+  });
+  return ultimos;
+}
+
+/**
+ * Un renglón por cada renglón de Existencias. `existencia` es null mientras
+ * no haya ningún movimiento («sin contar»: la hoja no sabe cuánto hay, no es 0).
+ */
+function inventarioDeLaHoja() {
+  var sumas = sumasDeMovimientos();
+  var conteos = ultimosConteos();
+  var filas = [];
+  leerTabla('existencias').filas.forEach(function (f) {
+    var clave = texto(f[0]);
+    if (!clave) return;
+    var minimo = numero(f[5]);
+    filas.push({
+      clave: clave,
+      nombre: texto(f[1]),
+      variante: texto(f[2]),
+      unidad: unidadDe(f[3]),
+      existencia: Object.prototype.hasOwnProperty.call(sumas, clave) ? redondear(sumas[clave]) : null,
+      minimo: minimo === null || isNaN(minimo) ? null : minimo,
+      ultimoConteo: conteos[clave] || null,
+    });
+  });
+  return filas;
+}
+
+/**
+ * Registra entradas y conteos de la tienda y cambia Mínimos. Cada operación
+ * lleva un ID (el ID de su movimiento): si la tablet la manda dos veces, la
+ * segunda se da por buena sin duplicarla. Las que no pasan se rechazan una
+ * por una, con su motivo, sin detener a las demás.
+ *
+ *   operaciones: [{ id, clave, tipo: 'entrada' | 'conteo', cantidad, nota? }]
+ *   minimos:     [{ clave, minimo: número ≥ 0 | null }]   (null = sin mínimo)
+ */
+function registrarExistenciasDeLaApp(datos, base) {
+  var ahora = new Date();
+  // Si cambiaron una Unidad (g ↔ kg), antes se convierte lo que había.
+  convertirCambiosDeUnidad(ahora);
+  var t = leerTabla('existencias');
+  var porClave = {};
+  t.filas.forEach(function (f, i) {
+    var clave = texto(f[0]);
+    if (clave) porClave[clave] = { f: f, fila: i + 2 };
+  });
+  var sumas = sumasDeMovimientos();
+  var usados = idsDe('movimientos', 0);
+  var aceptadas = [];
+  var minimosAceptados = [];
+  var rechazados = [];
+  var movimientos = [];
+
+  lista(datos.operaciones).slice(0, LIMITE_OPERACIONES).forEach(function (o) {
+    var id = idSeguro(o);
+    var rechazar = function (motivo) { rechazados.push({ tipo: 'operacion', id: id, motivo: motivo }); };
+    if (!id) return rechazar('falta el ID de la operación');
+    if (usados[id]) return aceptadas.push(id); // ya estaba registrada
+    var destino = porClave[texto(o.clave)];
+    if (!destino) return rechazar('esa existencia ya no está en la hoja');
+    var cantidad = o.cantidad;
+    if (typeof cantidad !== 'number' || !isFinite(cantidad) || Math.abs(cantidad) > 1000000000) {
+      return rechazar('la cantidad no es un número válido');
+    }
+    var nota = texto(o.nota).slice(0, 200);
+    var clave = texto(o.clave);
+    var f = destino.f;
+    var mov = function (tipo, cant, notaMov) {
+      return [id, ahora, tipo, celda(clave), celda(f[1]), celda(f[2]), redondear(cant), unidadDe(f[3]), 'Tablet', celda(notaMov)];
+    };
+    if (o.tipo === 'entrada') {
+      if (cantidad <= 0) return rechazar('la entrada debe ser mayor a cero');
+      movimientos.push(mov('Entrada', cantidad, nota));
+      sumas[clave] = (sumas[clave] || 0) + cantidad;
+    } else if (o.tipo === 'conteo') {
+      if (cantidad < 0) return rechazar('el conteo no puede ser negativo');
+      var diferencia = redondear(cantidad - (sumas[clave] || 0));
+      movimientos.push(mov('Ajuste', diferencia, PREFIJO_NOTA_CONTEO + cantidad + (nota ? ' · ' + nota : '')));
+      sumas[clave] = cantidad;
+    } else {
+      return rechazar('tipo de operación desconocido');
+    }
+    usados[id] = true;
+    aceptadas.push(id);
+  });
+
+  lista(datos.minimos).slice(0, LIMITE_OPERACIONES).forEach(function (m) {
+    var clave = texto(m && m.clave);
+    var rechazar = function (motivo) { rechazados.push({ tipo: 'minimo', id: clave, motivo: motivo }); };
+    var destino = porClave[clave];
+    if (!destino) return rechazar('esa existencia ya no está en la hoja');
+    var valor = m.minimo;
+    if (valor !== null && (typeof valor !== 'number' || !isFinite(valor) || valor < 0 || valor > 1000000000)) {
+      return rechazar('el mínimo debe ser un número mayor o igual a cero (o vacío)');
+    }
+    t.hoja.getRange(destino.fila, 6).setValues([[valor === null ? '' : redondear(valor)]]);
+    minimosAceptados.push(clave);
+  });
+
+  escribirFilas(hoja('movimientos'), movimientos);
+  repararFormulasExistencias();
+  return Object.assign({}, base, {
+    aceptados: { operaciones: aceptadas, minimos: minimosAceptados },
+    rechazados: rechazados,
+    inventario: inventarioDeLaHoja(),
+  });
+}
+
+/**
+ * Disparador simple de edición (se activa solo, sin instalarlo): al escribir a
+ * mano en Productos (columnas A a K) pone la hora en «Actualizado», para que
+ * la app sepa que el producto cambió. Las ediciones que hace el propio script
+ * no lo disparan: esas ponen su sello directamente.
+ */
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    var h = e.range.getSheet();
+    if (h.getName() !== TABLAS.productos.nombre) return;
+    var primera = Math.max(e.range.getRow(), 2);
+    var ultima = Math.min(e.range.getRow() + e.range.getNumRows() - 1, h.getLastRow());
+    if (ultima < primera || e.range.getColumn() > COLUMNA_ACTUALIZADO) return;
+    var ahora = new Date();
+    var datos = h.getRange(primera, 1, ultima - primera + 1, 3).getValues();
+    h.getRange(primera, COLUMNA_ACTUALIZADO + 1, datos.length, 1).setValues(datos.map(function (f) {
+      return [texto(f[0]) || texto(f[2]) ? ahora : ''];
+    }));
+  } catch (err) {
+    console.error(err);
+  }
 }
 
 // ===========================================================================
@@ -2195,6 +2552,7 @@ function asegurarColumnasNuevas() {
   asegurarColumnaReporte();
   asegurarEncabezados('ventas', COLUMNA_ANTICIPO_VENTA);
   asegurarEncabezados('cortes', COLUMNA_ANTICIPOS);
+  asegurarEncabezados('productos', COLUMNA_ACTUALIZADO);
 }
 
 /** Pone los encabezados de las columnas de `desde` en adelante que estén vacíos. */
@@ -2211,7 +2569,9 @@ function asegurarEncabezados(clave, desde) {
   });
   if (!cambio) return;
   encabezado.setValues([nuevos]).setFontWeight('bold').setBackground('#F2EAD8');
-  var formato = clave === 'ventas' ? { 'M2:M': FORMATO_DINERO } : { 'P2:T': FORMATO_DINERO };
+  var formato = clave === 'ventas' ? { 'M2:M': FORMATO_DINERO }
+    : clave === 'productos' ? { 'L2:L': FORMATO_FECHA }
+    : { 'P2:T': FORMATO_DINERO };
   Object.keys(formato).forEach(function (a1) { h.getRange(a1).setNumberFormat(formato[a1]); });
 }
 
