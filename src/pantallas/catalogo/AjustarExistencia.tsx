@@ -27,13 +27,16 @@ export default function AjustarExistencia({
   renglon,
   onCerrar,
   onGuardado,
+  guiado,
 }: {
   renglon: RenglonMostrado
   onCerrar: () => void
   onGuardado: (inventario: RenglonDeInventario[], resumen: string) => void
+  /** Modo «Contar ahora»: solo conteo, con «Saltar» y el avance (3 de 40). */
+  guiado?: { posicion: number; total: number; onSaltar: () => void }
 }) {
   const sinContar = renglon.disponible === null
-  const [modo, setModo] = useState<Modo>(sinContar ? 'conteo' : 'entrada')
+  const [modo, setModo] = useState<Modo>(sinContar || guiado ? 'conteo' : 'entrada')
   const [cantidad, setCantidad] = useState('')
   const [minimo, setMinimo] = useState(aTexto(renglon.minimo))
   const [nota, setNota] = useState('')
@@ -53,9 +56,11 @@ export default function AjustarExistencia({
 
   const etiquetaGuardar = !hayCantidad
     ? 'Guardar mínimo'
-    : modo === 'entrada'
-      ? 'Guardar entrada'
-      : 'Guardar conteo'
+    : guiado
+      ? 'Guardar y seguir'
+      : modo === 'entrada'
+        ? 'Guardar entrada'
+        : 'Guardar conteo'
 
   async function guardar() {
     if (!puedeGuardar || minimoNuevo === undefined) return
@@ -116,13 +121,18 @@ export default function AjustarExistencia({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`Ajustar ${tituloDeRenglon(renglon)}`}
+        aria-label={`${guiado ? 'Contar' : 'Ajustar'} ${tituloDeRenglon(renglon)}`}
         className="max-h-full w-full max-w-[720px] overflow-y-auto rounded-t-2xl bg-cera p-4 shadow-xl corto:p-3"
         onClick={(e) => e.stopPropagation()}
         data-testid="hoja-ajustar"
       >
         <div className="mb-3 flex items-start justify-between gap-4 corto:mb-2">
           <div className="min-w-0">
+            {guiado && (
+              <p className="text-xs font-semibold uppercase tracking-wide text-terracota-700" data-testid="contar-avance">
+                Contando {guiado.posicion} de {guiado.total}
+              </p>
+            )}
             <h2 className="truncate text-lg font-semibold" data-testid="ajustar-titulo">
               {tituloDeRenglon(renglon)}
             </h2>
@@ -153,6 +163,7 @@ export default function AjustarExistencia({
           </div>
 
           <div className="space-y-3 corto:space-y-2">
+            {!guiado && (
             <div className="flex gap-2" role="radiogroup" aria-label="Qué se registra">
               <button
                 type="button"
@@ -176,6 +187,7 @@ export default function AjustarExistencia({
                 Conteo (reemplaza)
               </button>
             </div>
+            )}
             <p className="min-h-10 text-sm text-barro" data-testid="ajustar-previa">
               {previa
                 ? `${previa.texto} · se registra como ${modo === 'entrada' ? 'Entrada' : 'Ajuste de conteo'}`
@@ -216,8 +228,13 @@ export default function AjustarExistencia({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 corto:mt-2">
           <p className="text-xs text-barro">Se guarda directo en la hoja. Necesita internet.</p>
           <div className="flex gap-2">
-            <button type="button" onClick={onCerrar} className={botonSecundario}>
-              Cancelar
+            {guiado && (
+              <button type="button" onClick={guiado.onSaltar} disabled={guardando} className={botonSecundario} data-testid="contar-saltar">
+                Saltar
+              </button>
+            )}
+            <button type="button" onClick={onCerrar} className={botonSecundario} data-testid="ajustar-cancelar">
+              {guiado ? 'Terminar' : 'Cancelar'}
             </button>
             <button
               type="button"

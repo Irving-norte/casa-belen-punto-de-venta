@@ -34,6 +34,8 @@ export default function ListaExistencias() {
   const [filtro, setFiltro] = useState<Filtro>('todo')
   const [ajustando, setAjustando] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  // «Contar ahora»: recorre, uno tras otro, los renglones que estaban sin contar al empezar.
+  const [guia, setGuia] = useState<{ claves: string[]; i: number; contados: number } | null>(null)
 
   useEffect(() => {
     void recargarInventario()
@@ -54,7 +56,24 @@ export default function ListaExistencias() {
         (!q || normalizarBusqueda(tituloDeRenglon(r)).includes(q)),
     )
   }, [renglones, busqueda, filtro])
+  const renglonGuiado = guia ? (renglones?.find((r) => r.clave === guia.claves[guia.i]) ?? null) : null
   const renglonAjustado = ajustando ? (renglones?.find((r) => r.clave === ajustando) ?? null) : null
+
+  function avanzar(contado: boolean, resumen?: string) {
+    if (!guia) return
+    const contados = guia.contados + (contado ? 1 : 0)
+    if (resumen) setAviso(resumen)
+    if (guia.i + 1 >= guia.claves.length) {
+      setGuia(null)
+      setAviso(
+        contados === 0
+          ? 'No se contó nada.'
+          : `Listo: ${contados} ${contados === 1 ? 'conteo guardado' : 'conteos guardados'} en la hoja.`,
+      )
+    } else {
+      setGuia({ ...guia, i: guia.i + 1, contados })
+    }
+  }
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col gap-3 p-4 corto:gap-2 corto:p-3">
@@ -119,6 +138,19 @@ export default function ListaExistencias() {
                 {texto}
               </button>
             ))}
+            {sinContar > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAviso(null)
+                  setGuia({ claves: (renglones ?? []).filter((r) => r.estado === 'sin-contar').map((r) => r.clave), i: 0, contados: 0 })
+                }}
+                className="min-h-11 rounded-full bg-terracota-600 px-4 py-2 text-sm font-semibold text-vela hover:bg-terracota-700 active:bg-terracota-800"
+                data-testid="contar-ahora"
+              >
+                Contar ahora ({sinContar})
+              </button>
+            )}
           </div>
 
           {visibles.length === 0 ? (
@@ -133,6 +165,22 @@ export default function ListaExistencias() {
             </ul>
           )}
         </>
+      )}
+
+      {renglonGuiado && guia && (
+        <AjustarExistencia
+          key={renglonGuiado.clave}
+          renglon={renglonGuiado}
+          guiado={{ posicion: guia.i + 1, total: guia.claves.length, onSaltar: () => avanzar(false) }}
+          onCerrar={() => {
+            setGuia(null)
+            if (guia.contados > 0) setAviso(`Terminaste: ${guia.contados} ${guia.contados === 1 ? 'conteo guardado' : 'conteos guardados'} en la hoja.`)
+          }}
+          onGuardado={(nuevo, resumen) => {
+            actualizarInventario(nuevo)
+            avanzar(true, resumen)
+          }}
+        />
       )}
 
       {renglonAjustado && (
