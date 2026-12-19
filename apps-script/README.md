@@ -77,6 +77,7 @@ dos cosas:
 | Corregir con un conteo físico | Existencias → columna **Conteo** → Casa Belén → Registrar entradas, conteos y traspasos (registra la diferencia como ajuste). Antes de registrar, la hoja dice cuándo sincronizó la tablet por última vez. |
 | Cambiar un precio o un nombre | Productos → edita la celda. La tablet lo recibe en su siguiente sincronización (o con «Sincronizar ahora»). |
 | Agregar un producto | Productos → renglón nuevo con Categoría, Nombre y precio; deja el **ID vacío** (lo pone el script). |
+| Agregar o editar un producto, o contar/ajustar existencias de la tienda **desde la tablet** | Catálogo (pestaña de arriba de la app), con internet. La columna **Actualizado** de Productos la llena sola el script (también al editar a mano) para avisar si el producto cambió en la hoja mientras se editaba. **Artículo** y **Descuenta** se siguen llenando solo en la hoja. |
 | Dejar de vender algo | Productos → **Activo = No**. No borres renglones: las ventas pasadas los usan. |
 | Ver si algo tiene errores | Casa Belén → Revisar productos |
 | Ver qué falta reabastecer | Existencias → columna **Mínimo**; «Estado» dice «Reabastecer» al llegar a ese número |
@@ -243,8 +244,15 @@ las columnas se agregan solas, sin tocar nada de lo que hay.
   existencias** de la tienda.
 - El **teléfono del cliente** solo vive en la pestaña Apartados: no sale en
   Ventas, Pagos, el ticket ni el correo.
-- **Compatibilidad:** el script entiende el protocolo 1 (la app de antes) y el
-  2 (con apartados) y contesta con la versión que recibe. Se puede publicar
+- **Catálogo desde la app (protocolo 3):** acciones `catalogo`, `producto`,
+  `inventario` y `existencias` (solo con protocolo ≥ 3; la app de antes no las
+  usa). Productos gana la columna **Actualizado** (L), que el script crea sola
+  al sincronizar. El disparador simple `onEdit` la sella al editar Productos a
+  mano. Las entradas y conteos de la app se registran en Movimientos con
+  Referencia «Tablet» y son idempotentes (el ID de la operación es el ID del
+  movimiento).
+- **Compatibilidad:** el script entiende el protocolo 1 (la app de antes), el
+  2 (con apartados) y el 3 (catálogo) y contesta con la versión que recibe. Se puede publicar
   **antes** de actualizar la app, y mientras tanto la tablet sigue como estaba.
 
 ## Actualizar el script

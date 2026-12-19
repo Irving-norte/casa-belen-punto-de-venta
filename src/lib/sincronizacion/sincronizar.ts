@@ -59,7 +59,7 @@ async function ejecutar(): Promise<ResultadoSincronizacion> {
           (aceptados.abonos?.length ?? 0)
         : 0
       subidas += subidasAhora
-      for (const r of respuesta.rechazados ?? []) {
+      for (const r of (respuesta.rechazados ?? []) as Rechazado[]) {
         rechazados.push(r)
         excluir.add(r.id)
       }

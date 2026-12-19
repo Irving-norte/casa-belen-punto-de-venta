@@ -20,6 +20,10 @@ import DetalleApartado from './pantallas/apartados/DetalleApartado'
 import EntregarApartado from './pantallas/apartados/EntregarApartado'
 import Vincular from './pantallas/Vincular'
 import Sincronizacion from './pantallas/Sincronizacion'
+import LayoutCatalogo from './pantallas/catalogo/LayoutCatalogo'
+import ListaProductos from './pantallas/catalogo/ListaProductos'
+import FormularioDeProducto from './pantallas/catalogo/FormularioDeProducto'
+import ListaExistencias from './pantallas/catalogo/ListaExistencias'
 
 const NAV = [
   { a: '/', texto: 'Vender' },
@@ -27,6 +31,7 @@ const NAV = [
   { a: '/apartados', texto: 'Apartados' },
   { a: '/gastos', texto: 'Gastos' },
   { a: '/corte', texto: 'Corte' },
+  { a: '/catalogo', texto: 'Catálogo' },
 ]
 
 export default function App() {
@@ -76,7 +81,7 @@ export default function App() {
           <IndicadorHoja />
           {caja && (
             <span data-testid="caja-abierta" className="whitespace-nowrap">
-              Caja <span className="max-lg:sr-only">abierta </span>desde {formatearHora(caja.abiertaEn)}
+              Caja <span className="max-lg:sr-only">abierta desde </span>{formatearHora(caja.abiertaEn)}
             </span>
           )}
           {caja && <CampanaApartados />}
@@ -91,6 +96,13 @@ export default function App() {
             {/* La hoja se vincula y se revisa con o sin caja abierta. */}
             <Route path="/vincular" element={<Vincular />} />
             <Route path="/sincronizacion" element={<Sincronizacion />} />
+            {/* El catálogo se edita directo en la hoja: no necesita caja abierta. */}
+            <Route path="/catalogo" element={<LayoutCatalogo />}>
+              <Route index element={<ListaProductos />} />
+              <Route path="existencias" element={<ListaExistencias />} />
+              <Route path="nuevo" element={<FormularioDeProducto />} />
+              <Route path=":id" element={<FormularioDeProducto />} />
+            </Route>
             {caja === null ? (
               <Route path="*" element={<Apertura />} />
             ) : (

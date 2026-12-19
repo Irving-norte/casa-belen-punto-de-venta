@@ -12,6 +12,8 @@ export default function IndicadorHoja() {
   const porSubir = pendientes.total > 0 ? `${pendientes.total} por subir` : ''
   let texto: string
   let tono: 'neutro' | 'aviso' | 'error' | 'exito'
+  // En la tablet «Hoja al día» se acorta a «al día» (hay seis pestañas); el texto completo sigue para lectores de pantalla.
+  let corto = false
 
   if (!enLinea) {
     texto = ['Sin internet', porSubir || 'se guarda en la tablet'].join(' · ')
@@ -31,6 +33,7 @@ export default function IndicadorHoja() {
   } else {
     texto = 'Hoja al día'
     tono = 'exito'
+    corto = true
   }
 
   const colores = {
@@ -47,7 +50,13 @@ export default function IndicadorHoja() {
       data-tono={tono}
       className={`rounded-full px-2 py-1 font-semibold active:bg-linea-fuerte lg:px-3 ${colores}`}
     >
-      {texto}
+      {corto ? (
+        <>
+          <span className="max-lg:sr-only">Hoja </span>al día
+        </>
+      ) : (
+        texto
+      )}
     </Link>
   )
 }

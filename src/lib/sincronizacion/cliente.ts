@@ -6,6 +6,7 @@ import {
   type ErrorDelScript,
   type Peticion,
   type Respuesta,
+  type RespuestaFallo,
   type RespuestaOk,
 } from './protocolo'
 
@@ -21,6 +22,8 @@ export class ErrorDeHoja extends Error {
   constructor(
     readonly tipo: TipoErrorHoja,
     mensaje: string,
+    /** Lo que la hoja mandó junto al error (p. ej. el producto en un conflicto). */
+    readonly detalle?: RespuestaFallo,
   ) {
     super(mensaje)
     this.name = 'ErrorDeHoja'
@@ -95,7 +98,7 @@ export async function llamarHoja(conexion: ConexionHoja, accion: Accion, datos?:
   if (!cuerpo || typeof cuerpo !== 'object' || typeof cuerpo.ok !== 'boolean') {
     throw new ErrorDeHoja('respuesta', 'La hoja no contestó como se esperaba')
   }
-  if (!cuerpo.ok) throw new ErrorDeHoja(cuerpo.error, cuerpo.mensaje)
+  if (!cuerpo.ok) throw new ErrorDeHoja(cuerpo.error, cuerpo.mensaje, cuerpo)
   if (cuerpo.version !== VERSION_PROTOCOLO) {
     throw new ErrorDeHoja('version', 'La app y la hoja usan versiones distintas: actualiza el script de la hoja')
   }
