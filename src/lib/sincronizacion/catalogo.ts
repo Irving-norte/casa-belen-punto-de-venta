@@ -2,7 +2,7 @@ import { leerVinculacion } from '../db/hoja.repo'
 import type { Categoria } from '../dominio/tipos'
 import { ErrorDeHoja, llamarHoja } from './cliente'
 import { sincronizar } from './sincronizar'
-import type { ProductoAGuardar, ProductoDeHoja } from './protocolo'
+import type { DatosExistencias, ProductoAGuardar, ProductoDeHoja, RechazadoDeExistencias, RenglonDeInventario } from './protocolo'
 
 /**
  * Catálogo desde la pantalla Catálogo (protocolo 3): se lee y se guarda
@@ -47,5 +47,31 @@ export async function guardarProducto(datos: ProductoAGuardar): Promise<Resultad
       return { estado: 'conflicto', actual: e.detalle.producto }
     }
     throw e
+  }
+}
+
+export interface ResultadoExistencias {
+  inventario: RenglonDeInventario[]
+  /** Operaciones y mínimos que la hoja no pudo registrar, con su motivo. */
+  rechazados: RechazadoDeExistencias[]
+  operacionesAceptadas: string[]
+  minimosAceptados: string[]
+}
+
+export async function leerInventario(): Promise<RenglonDeInventario[]> {
+  const r = await llamarHoja(await conexion(), 'inventario')
+  if (!r.inventario) throw new ErrorDeHoja('respuesta', 'La hoja no mandó las existencias')
+  return r.inventario
+}
+
+/** Registra entradas, conteos y mínimos de la tienda directo en la hoja. */
+export async function registrarExistencias(datos: DatosExistencias): Promise<ResultadoExistencias> {
+  const r = await llamarHoja(await conexion(), 'existencias', datos)
+  if (!r.inventario) throw new ErrorDeHoja('respuesta', 'La hoja no confirmó el registro')
+  return {
+    inventario: r.inventario,
+    rechazados: (r.rechazados ?? []) as RechazadoDeExistencias[],
+    operacionesAceptadas: r.aceptados?.operaciones ?? [],
+    minimosAceptados: r.aceptados?.minimos ?? [],
   }
 }

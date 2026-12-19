@@ -66,7 +66,23 @@ export interface ProductoAGuardar {
   forzar?: boolean
 }
 
-export type DatosPeticion = Pendientes | { cajaId: string } | ProductoAGuardar
+/** «existencias»: una entrada o un conteo de la tienda. El ID evita duplicarla si la tablet reintenta. */
+export interface OperacionDeExistencia {
+  id: string
+  clave: string
+  tipo: 'entrada' | 'conteo'
+  /** En la unidad del renglón (piezas, kg, m…). Entrada > 0; conteo ≥ 0. */
+  cantidad: number
+  nota?: string
+}
+
+export interface DatosExistencias {
+  operaciones?: OperacionDeExistencia[]
+  /** minimo: null = quitar el mínimo. */
+  minimos?: { clave: string; minimo: number | null }[]
+}
+
+export type DatosPeticion = Pendientes | { cajaId: string } | ProductoAGuardar | DatosExistencias
 
 export interface Peticion {
   version: number
@@ -99,8 +115,28 @@ export interface ProductoDeHoja {
   error?: string
 }
 
+/** Un renglón de la pestaña Existencias de la hoja (protocolo 3). */
+export interface RenglonDeInventario {
+  clave: string
+  nombre: string
+  variante: string
+  unidad: string
+  /** null = sin contar: la hoja todavía no sabe cuánto hay (no es 0). */
+  existencia: number | null
+  minimo: number | null
+  /** Último conteo físico registrado, en ms (null = nunca). */
+  ultimoConteo: number | null
+}
+
 export interface Rechazado {
   tipo: 'venta' | 'gasto' | 'caja' | 'apartado' | 'abono'
+  id: string
+  motivo: string
+}
+
+/** «existencias»: algo que la hoja no pudo registrar (una operación o un mínimo), con su motivo. */
+export interface RechazadoDeExistencias {
+  tipo: 'operacion' | 'minimo'
   id: string
   motivo: string
 }
@@ -112,8 +148,17 @@ export interface RespuestaOk {
   hoja: string
   // Solo en «sincronizar»:
   generadoEn?: number
-  aceptados?: { ventas: string[]; gastos: string[]; cajas: string[]; apartados?: string[]; abonos?: string[] }
-  rechazados?: Rechazado[]
+  aceptados?: {
+    ventas: string[]
+    gastos: string[]
+    cajas: string[]
+    apartados?: string[]
+    abonos?: string[]
+    /** «existencias»: IDs de las operaciones registradas y claves de los mínimos cambiados. */
+    operaciones?: string[]
+    minimos?: string[]
+  }
+  rechazados?: Rechazado[] | RechazadoDeExistencias[]
   catalogo?: Catalogo & { errores: ErrorDeCatalogo[] }
   existencias?: Existencias
   /** Lo que la dueña marcó en «Producción» de cada apartado abierto (por ID). */
@@ -129,6 +174,8 @@ export interface RespuestaOk {
   producto?: ProductoDeHoja
   /** «producto»: renglones nuevos de Existencias que nacieron por las variantes. */
   existenciasNuevas?: number
+  /** «inventario» y «existencias»: todos los renglones de Existencias. */
+  inventario?: RenglonDeInventario[]
 }
 
 /** Errores que reporta el script. */

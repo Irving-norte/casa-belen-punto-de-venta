@@ -14,6 +14,7 @@ import { ETIQUETA_TIPO, textoDePrecio } from '../../lib/dominio/productosEditabl
 import { normalizarBusqueda } from '../../lib/formato'
 import { useCatalogoEditable } from '../../lib/hooks/catalogoEditable'
 import EstadoDeLectura from './EstadoDeLectura'
+import { EncabezadoCatalogo } from './PestanasCatalogo'
 
 export default function ListaProductos() {
   const { datos, error } = useCatalogoEditable()
@@ -141,15 +142,6 @@ export default function ListaProductos() {
           </div>
         </Modal>
       )}
-    </div>
-  )
-}
-
-/** Título de Catálogo; Existencias se suma aquí como segunda pestaña. */
-export function EncabezadoCatalogo() {
-  return (
-    <div className="flex items-baseline justify-between gap-4">
-      <h1 className="text-xl font-semibold">Catálogo</h1>
     </div>
   )
 }

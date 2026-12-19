@@ -23,6 +23,7 @@ import Sincronizacion from './pantallas/Sincronizacion'
 import LayoutCatalogo from './pantallas/catalogo/LayoutCatalogo'
 import ListaProductos from './pantallas/catalogo/ListaProductos'
 import FormularioDeProducto from './pantallas/catalogo/FormularioDeProducto'
+import ListaExistencias from './pantallas/catalogo/ListaExistencias'
 
 const NAV = [
   { a: '/', texto: 'Vender' },
@@ -98,6 +99,7 @@ export default function App() {
             {/* El catálogo se edita directo en la hoja: no necesita caja abierta. */}
             <Route path="/catalogo" element={<LayoutCatalogo />}>
               <Route index element={<ListaProductos />} />
+              <Route path="existencias" element={<ListaExistencias />} />
               <Route path="nuevo" element={<FormularioDeProducto />} />
               <Route path=":id" element={<FormularioDeProducto />} />
             </Route>
