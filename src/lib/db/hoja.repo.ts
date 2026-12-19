@@ -1,5 +1,5 @@
 import { db } from './db'
-import type { Abono, Apartado, Caja, Catalogo, EstadoReporte, Existencias, Gasto, Venta } from '../dominio/tipos'
+import type { Abono, Apartado, Caja, Catalogo, Categoria, EstadoReporte, Existencias, Gasto, Venta } from '../dominio/tipos'
 import type {
   AbonoParaHoja,
   ApartadoParaHoja,
@@ -7,7 +7,9 @@ import type {
   ErrorDeCatalogo,
   GastoParaHoja,
   Pendientes,
+  ProductoDeHoja,
   Rechazado,
+  RenglonDeInventario,
   RespuestaOk,
   VentaParaHoja,
 } from '../sincronizacion/protocolo'
@@ -24,7 +26,12 @@ export const CLAVES_HOJA = {
   catalogo: 'hoja:catalogo',
   existencias: 'hoja:existencias',
   estado: 'hoja:estado',
+  catalogoEditable: 'hoja:catalogo-editable',
+  inventario: 'hoja:inventario',
 } as const
+
+/** Lo que es de una hoja en particular: se borra al desvincular o al cambiar de hoja. */
+const DE_LA_HOJA = [CLAVES_HOJA.existencias, CLAVES_HOJA.estado, CLAVES_HOJA.catalogoEditable, CLAVES_HOJA.inventario]
 
 export interface Vinculacion {
   url: string
@@ -45,6 +52,34 @@ export interface CatalogoDeHoja {
 export interface ExistenciasDeHoja {
   existencias: Existencias
   generadoEn: number
+  /** Cuándo llegaron a la tablet (reloj de la tablet, para compararlas con el inventario). */
+  recibidoEn?: number
+}
+
+/** Última lectura de la hoja para la pantalla Catálogo. */
+export interface LecturaGuardada {
+  /** Cuándo se pidió (reloj de la tablet). */
+  pedidoEn: number
+  /** Desde cuándo se sabe que ya no sirve: se vuelve a pedir. */
+  vencidoDesde?: number
+}
+
+export interface CatalogoGuardado extends LecturaGuardada {
+  categorias: Categoria[]
+  productos: ProductoDeHoja[]
+}
+
+export interface InventarioGuardado extends LecturaGuardada {
+  inventario: RenglonDeInventario[]
+}
+
+/** Cuánto se usa una lectura sin volver a pedirla. */
+const VIGENCIA_MS = 3 * 60_000
+
+export function estaVigente(l: LecturaGuardada | undefined): boolean {
+  if (!l || (l.vencidoDesde ?? 0) > l.pedidoEn) return false
+  const edad = Date.now() - l.pedidoEn
+  return edad >= 0 && edad < VIGENCIA_MS
 }
 
 export interface EstadoSincronizacion {
@@ -64,20 +99,66 @@ export const leerExistenciasDeHoja = () => leer<ExistenciasDeHoja>(CLAVES_HOJA.e
 export const leerEstado = async (): Promise<EstadoSincronizacion> =>
   (await leer<EstadoSincronizacion>(CLAVES_HOJA.estado)) ?? { rechazados: [] }
 
+export const leerCatalogoGuardado = () => leer<CatalogoGuardado>(CLAVES_HOJA.catalogoEditable)
+export const leerInventarioGuardado = () => leer<InventarioGuardado>(CLAVES_HOJA.inventario)
+
+/**
+ * Guarda una lectura, salvo que ya haya una más nueva (una respuesta lenta no
+ * revierte lo recién guardado) o que la tablet ya no esté vinculada con esa hoja.
+ */
+async function guardarLectura<T extends LecturaGuardada>(clave: string, url: string, nueva: T): Promise<void> {
+  await db.transaction('rw', db.meta, async () => {
+    if ((await leerVinculacion())?.url !== url) return
+    const actual = await leer<LecturaGuardada>(clave)
+    const corte = actual ? Math.max(actual.pedidoEn, actual.vencidoDesde ?? 0) : 0
+    // Un corte en el futuro es un reloj que se atrasó: no bloquea para siempre.
+    if (nueva.pedidoEn < corte && corte <= Date.now()) return
+    await db.meta.put({ clave, valor: nueva })
+  })
+}
+
+export const guardarCatalogoGuardado = (url: string, lectura: CatalogoGuardado) =>
+  guardarLectura(CLAVES_HOJA.catalogoEditable, url, lectura)
+
+export const guardarInventarioGuardado = (url: string, lectura: InventarioGuardado) =>
+  guardarLectura(CLAVES_HOJA.inventario, url, lectura)
+
+/** Cambia los productos guardados con lo que contestó la hoja al guardar uno. */
+export async function cambiarProductosGuardados(
+  url: string,
+  cambiar: (productos: ProductoDeHoja[]) => ProductoDeHoja[],
+): Promise<void> {
+  await db.transaction('rw', db.meta, async () => {
+    const actual = await leerCatalogoGuardado()
+    if (!actual) return
+    await guardarCatalogoGuardado(url, { categorias: actual.categorias, productos: cambiar(actual.productos), pedidoEn: Date.now() })
+  })
+}
+
+/** Un producto cambió: los renglones de Existencias guardados ya pueden no ser esos. */
+export async function vencerInventarioGuardado(): Promise<void> {
+  await db.meta
+    .where('clave')
+    .equals(CLAVES_HOJA.inventario)
+    .modify((r) => {
+      ;(r.valor as InventarioGuardado).vencidoDesde = Date.now()
+    })
+}
+
 export async function guardarVinculacion(v: Vinculacion): Promise<void> {
   const anterior = await leerVinculacion()
   await db.transaction('rw', db.meta, async () => {
     await db.meta.put({ clave: CLAVES_HOJA.vinculacion, valor: v })
-    // Las existencias y el estado son de la hoja anterior.
+    // Las existencias, el estado y lo leído para Catálogo son de la hoja anterior.
     if (anterior && anterior.url !== v.url) {
-      await db.meta.bulkDelete([CLAVES_HOJA.existencias, CLAVES_HOJA.estado])
+      await db.meta.bulkDelete(DE_LA_HOJA)
     }
   })
 }
 
 /** Deja de sincronizar. Lo pendiente se queda en la tablet; el catálogo también. */
 export async function desvincular(): Promise<void> {
-  await db.meta.bulkDelete([CLAVES_HOJA.vinculacion, CLAVES_HOJA.existencias, CLAVES_HOJA.estado])
+  await db.meta.bulkDelete([CLAVES_HOJA.vinculacion, ...DE_LA_HOJA])
 }
 
 export async function actualizarEstado(cambio: Partial<EstadoSincronizacion>): Promise<void> {
@@ -263,7 +344,7 @@ export async function aplicarRespuesta(r: RespuestaOk, enviado?: Pendientes): Pr
       await db.meta.put({ clave: CLAVES_HOJA.catalogo, valor })
     }
     if (existencias) {
-      const valor: ExistenciasDeHoja = { existencias, generadoEn }
+      const valor: ExistenciasDeHoja = { existencias, generadoEn, recibidoEn: Date.now() }
       await db.meta.put({ clave: CLAVES_HOJA.existencias, valor })
     }
   })

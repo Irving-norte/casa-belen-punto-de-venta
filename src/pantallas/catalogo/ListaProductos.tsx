@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Modal } from '../../componentes/Modal'
 import {
@@ -17,7 +17,10 @@ import EstadoDeLectura from './EstadoDeLectura'
 import { EncabezadoCatalogo } from './PestanasCatalogo'
 
 export default function ListaProductos() {
-  const { datos, error } = useCatalogoEditable()
+  const { datos, error, cargando, recargar, refrescarSiViejo } = useCatalogoEditable()
+  useEffect(() => {
+    void refrescarSiViejo()
+  }, [refrescarSiViejo])
   const aviso = (useLocation().state as { guardado?: string } | null)?.guardado
   const [busqueda, setBusqueda] = useState('')
   const [categoriaId, setCategoriaId] = useState('')
@@ -38,7 +41,7 @@ export default function ListaProductos() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col gap-3 p-4 corto:gap-2 corto:p-3">
-      <EncabezadoCatalogo />
+      <EncabezadoCatalogo leidoEn={datos?.pedidoEn ?? null} actualizando={cargando} onActualizar={() => void recargar()} />
 
       {!datos ? (
         <EstadoDeLectura />
