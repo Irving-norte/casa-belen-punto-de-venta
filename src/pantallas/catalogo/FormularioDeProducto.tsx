@@ -39,7 +39,10 @@ function hace(ms: number | null): string {
 
 export default function FormularioDeProducto() {
   const { id } = useParams()
-  const { datos } = useCatalogoEditable()
+  const { datos, refrescarSiViejo } = useCatalogoEditable()
+  useEffect(() => {
+    void refrescarSiViejo()
+  }, [refrescarSiViejo])
   if (!datos) {
     return (
       <div className="mx-auto max-w-4xl p-4">
@@ -62,7 +65,7 @@ export default function FormularioDeProducto() {
 }
 
 function Formulario({ original: inicial }: { original: ProductoDeHoja | null }) {
-  const { datos, actualizarProductos } = useCatalogoEditable()
+  const { datos } = useCatalogoEditable()
   const navigate = useNavigate()
   const categorias = datos!.categorias
   // La versión de la hoja contra la que se compara al guardar (cambia si hubo choque).
@@ -83,6 +86,16 @@ function Formulario({ original: inicial }: { original: ProductoDeHoja | null }) 
   useEffect(() => {
     setErrorHoja(null)
   }, [f])
+
+  // Si llega una versión más nueva de la hoja y no se ha tocado nada, se carga; si ya
+  // se editó, se queda la vieja y al guardar la hoja avisa del conflicto.
+  const enLaHoja = JSON.stringify(inicial)
+  useEffect(() => {
+    if (!inicial || !original || enLaHoja === JSON.stringify(original) || huboCambios(f, original)) return
+    setOriginal(inicial)
+    setF(formularioDe(inicial))
+    // Solo al cambiar lo que dice la hoja.
+  }, [enLaHoja])
 
   const poner = <K extends keyof FormularioProducto>(campo: K, valor: FormularioProducto[K]) =>
     setF((x) => ({ ...x, [campo]: valor }))
@@ -108,7 +121,6 @@ function Formulario({ original: inicial }: { original: ProductoDeHoja | null }) 
         setOriginal(r.actual)
         return
       }
-      actualizarProductos(r.productos)
       const extra =
         r.existenciasNuevas > 0
           ? ` · ${r.existenciasNuevas} ${r.existenciasNuevas === 1 ? 'renglón nuevo' : 'renglones nuevos'} en Existencias, sin contar`

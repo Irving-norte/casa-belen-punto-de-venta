@@ -6,7 +6,6 @@ import { ErrorDeHoja } from '../../lib/sincronizacion/cliente'
 import { registrarExistencias } from '../../lib/sincronizacion/catalogo'
 import { contarPendientes } from '../../lib/db/hoja.repo'
 import { sincronizar } from '../../lib/sincronizacion/sincronizar'
-import type { RenglonDeInventario } from '../../lib/sincronizacion/protocolo'
 
 type Modo = 'entrada' | 'conteo'
 
@@ -31,7 +30,7 @@ export default function AjustarExistencia({
 }: {
   renglon: RenglonMostrado
   onCerrar: () => void
-  onGuardado: (inventario: RenglonDeInventario[], resumen: string) => void
+  onGuardado: (resumen: string) => void
   /** Modo «Contar ahora»: solo conteo, con «Saltar» y el avance (3 de 40). */
   guiado?: { posicion: number; total: number; onSaltar: () => void }
 }) {
@@ -48,7 +47,9 @@ export default function AjustarExistencia({
   const piezas = renglon.unidad === 'pieza' || !renglon.unidad
   const numero = textoACantidad(cantidad)
   const minimoNuevo = minimoDeTexto(minimo)
-  const cambioElMinimo = minimoNuevo !== undefined && minimoNuevo !== renglon.minimo
+  // Contra el que había al abrir: si la hoja se relee mientras tanto, no se reescribe el viejo.
+  const minimoAlAbrir = useRef(renglon.minimo)
+  const cambioElMinimo = minimoNuevo !== undefined && minimoNuevo !== minimoAlAbrir.current
   const cantidadValida = numero !== null && (modo === 'conteo' ? numero >= 0 : numero > 0)
   const hayCantidad = cantidad !== ''
   const puedeGuardar = (cantidadValida || (!hayCantidad && cambioElMinimo)) && minimoNuevo !== undefined && !guardando
@@ -100,7 +101,7 @@ export default function AjustarExistencia({
         )
       }
       if (cambioElMinimo) partes.push(minimoNuevo === null ? 'sin mínimo' : `mínimo ${minimoNuevo}`)
-      onGuardado(r.inventario, `Guardado en la hoja: ${tituloDeRenglon(renglon)} · ${partes.join(' · ')}`)
+      onGuardado(`Guardado en la hoja: ${tituloDeRenglon(renglon)} · ${partes.join(' · ')}`)
     } catch (e) {
       setError(
         e instanceof ErrorDeHoja

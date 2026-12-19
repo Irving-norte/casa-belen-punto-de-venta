@@ -6,14 +6,13 @@ import { useCatalogoEditable } from '../../lib/hooks/catalogoEditable'
 export default function EstadoDeLectura() {
   const { cargando, error, recargar } = useCatalogoEditable()
 
-  if (cargando && !error) {
+  if (!error) {
     return (
       <p className="py-16 text-center text-barro" role="status" data-testid="catalogo-cargando">
         Leyendo la hoja…
       </p>
     )
   }
-  if (!error) return null
 
   const sinInternet = error.tipo === 'sin-conexion' || !navigator.onLine
   const sinVincular = error.tipo === 'sin-clave'

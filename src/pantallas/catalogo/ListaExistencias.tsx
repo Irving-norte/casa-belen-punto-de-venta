@@ -1,7 +1,5 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
 import { atajo, campoTexto, mensajeAviso, mensajeError, mensajeExito, opcion, tarjeta } from '../../componentes/estilos'
-import { db } from '../../lib/db/db'
 import {
   TEXTO_DE_ESTADO,
   renglonesMostrados,
@@ -27,9 +25,16 @@ const COLOR_DE_ESTADO: Record<EstadoDeExistencia, string> = {
 }
 
 export default function ListaExistencias() {
-  const { inventario, cargandoInventario, errorInventario, recargarInventario, actualizarInventario } = useCatalogoEditable()
+  const {
+    inventario,
+    inventarioLeidoEn,
+    ventasPendientes,
+    cargandoInventario,
+    errorInventario,
+    recargarInventario,
+    refrescarInventarioSiViejo,
+  } = useCatalogoEditable()
   const { porId } = useCatalogo()
-  const ventasSinSubir = useLiveQuery(() => db.ventas.where('sincronizada').equals(0).toArray(), [])
   const [busqueda, setBusqueda] = useState('')
   const [filtro, setFiltro] = useState<Filtro>('todo')
   const [ajustando, setAjustando] = useState<string | null>(null)
@@ -38,12 +43,15 @@ export default function ListaExistencias() {
   const [guia, setGuia] = useState<{ claves: string[]; i: number; contados: number } | null>(null)
 
   useEffect(() => {
-    void recargarInventario()
-  }, [recargarInventario])
+    void refrescarInventarioSiViejo()
+    const alVolverElInternet = () => void recargarInventario()
+    window.addEventListener('online', alVolverElInternet)
+    return () => window.removeEventListener('online', alVolverElInternet)
+  }, [refrescarInventarioSiViejo, recargarInventario])
 
   const renglones = useMemo(
-    () => (inventario ? renglonesMostrados(inventario, ventasSinSubir ?? [], (id) => porId.get(id)) : null),
-    [inventario, ventasSinSubir, porId],
+    () => (inventario ? renglonesMostrados(inventario, ventasPendientes, (id) => porId.get(id)) : null),
+    [inventario, ventasPendientes, porId],
   )
   const porReabastecer = renglones?.filter((r) => r.estado === 'reabastecer' || r.estado === 'agotado').length ?? 0
   const sinContar = renglones?.filter((r) => r.estado === 'sin-contar').length ?? 0
@@ -77,7 +85,7 @@ export default function ListaExistencias() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col gap-3 p-4 corto:gap-2 corto:p-3">
-      <EncabezadoCatalogo />
+      <EncabezadoCatalogo leidoEn={inventarioLeidoEn} actualizando={cargandoInventario} onActualizar={() => void recargarInventario()} />
 
       {!renglones ? (
         errorInventario ? (
@@ -176,10 +184,7 @@ export default function ListaExistencias() {
             setGuia(null)
             if (guia.contados > 0) setAviso(`Terminaste: ${guia.contados} ${guia.contados === 1 ? 'conteo guardado' : 'conteos guardados'} en la hoja.`)
           }}
-          onGuardado={(nuevo, resumen) => {
-            actualizarInventario(nuevo)
-            avanzar(true, resumen)
-          }}
+          onGuardado={(resumen) => avanzar(true, resumen)}
         />
       )}
 
@@ -187,8 +192,7 @@ export default function ListaExistencias() {
         <AjustarExistencia
           renglon={renglonAjustado}
           onCerrar={() => setAjustando(null)}
-          onGuardado={(nuevo, resumen) => {
-            actualizarInventario(nuevo)
+          onGuardado={(resumen) => {
             setAjustando(null)
             setAviso(resumen)
           }}

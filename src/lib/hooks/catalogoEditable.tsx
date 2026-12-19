@@ -1,49 +1,62 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { db } from '../db/db'
+import {
+  estaVigente,
+  leerCatalogoGuardado,
+  leerExistenciasDeHoja,
+  leerInventarioGuardado,
+  ventasSinSubir,
+  type CatalogoGuardado,
+  type LecturaGuardada,
+} from '../db/hoja.repo'
+import { conCantidadesDe } from '../dominio/inventario'
+import type { Venta } from '../dominio/tipos'
 import { ErrorDeHoja } from '../sincronizacion/cliente'
-import { leerCatalogoEditable, leerInventario, type CatalogoEditable } from '../sincronizacion/catalogo'
-import type { ProductoDeHoja, RenglonDeInventario } from '../sincronizacion/protocolo'
+import { refrescarCatalogo, refrescarInventario } from '../sincronizacion/catalogo'
+import type { RenglonDeInventario } from '../sincronizacion/protocolo'
+
+type ErrorDeLectura = { tipo: string; mensaje: string }
 
 /**
- * Lo que la pantalla Catálogo ve de la hoja: se lee al entrar (con internet)
- * y se actualiza con lo que regresa cada guardado. No se guarda en la tablet.
+ * Lo que la pantalla Catálogo ve de la hoja. Se pinta con la última lectura
+ * guardada en la tablet y solo se vuelve a pedir cuando ya envejeció, cuando
+ * vuelve el internet o cuando se pide «Actualizar».
  */
 export interface EstadoCatalogoEditable {
   cargando: boolean
   /** Por qué no se pudo leer (sin internet, hoja sin vincular, script viejo…). */
-  error: { tipo: string; mensaje: string } | null
-  datos: CatalogoEditable | null
+  error: ErrorDeLectura | null
+  datos: CatalogoGuardado | null
   recargar: () => Promise<void>
-  /** Reemplaza los productos con lo que contestó la hoja al guardar. */
-  actualizarProductos: (productos: ProductoDeHoja[]) => void
-  /** Existencias de la tienda según la hoja (se leen al abrir esa pestaña). */
+  /** Vuelve a pedir el catálogo solo si no hay uno reciente. */
+  refrescarSiViejo: () => Promise<void>
+  /** Existencias de la tienda según la hoja. */
   inventario: RenglonDeInventario[] | null
+  /** Cuándo se leyeron (ms). */
+  inventarioLeidoEn: number | null
+  /** Ventas que la tablet aún no sube (se restan a las existencias). */
+  ventasPendientes: Venta[]
   cargandoInventario: boolean
-  errorInventario: { tipo: string; mensaje: string } | null
+  errorInventario: ErrorDeLectura | null
   recargarInventario: () => Promise<void>
-  /** Reemplaza el inventario con lo que contestó la hoja al registrar. */
-  actualizarInventario: (inventario: RenglonDeInventario[]) => void
+  refrescarInventarioSiViejo: () => Promise<void>
 }
 
 const Contexto = createContext<EstadoCatalogoEditable | null>(null)
 
-export function ProveedorCatalogoEditable({ children }: { children: ReactNode }) {
-  const [cargando, setCargando] = useState(true)
-  const [error, setError] = useState<EstadoCatalogoEditable['error']>(null)
-  const [datos, setDatos] = useState<CatalogoEditable | null>(null)
+/** El estado de un pedido a la hoja: si va en camino y por qué falló el último. */
+function useLectura(pedir: () => Promise<void>, guardada: () => Promise<LecturaGuardada | undefined>) {
+  const [cargando, setCargando] = useState(false)
+  const [error, setError] = useState<ErrorDeLectura | null>(null)
   const vuelta = useRef(0)
-  const [inventario, setInventario] = useState<RenglonDeInventario[] | null>(null)
-  const [cargandoInventario, setCargandoInventario] = useState(false)
-  const [errorInventario, setErrorInventario] = useState<EstadoCatalogoEditable['error']>(null)
-  const vueltaInventario = useRef(0)
 
   const recargar = useCallback(async () => {
     const esta = ++vuelta.current
     setCargando(true)
     try {
-      const nuevos = await leerCatalogoEditable()
-      if (esta !== vuelta.current) return
-      setDatos(nuevos)
-      setError(null)
+      await pedir()
+      if (esta === vuelta.current) setError(null)
     } catch (e) {
       if (esta !== vuelta.current) return
       setError(
@@ -54,62 +67,66 @@ export function ProveedorCatalogoEditable({ children }: { children: ReactNode })
     } finally {
       if (esta === vuelta.current) setCargando(false)
     }
-  }, [])
+  }, [pedir])
 
+  const siViejo = useCallback(async () => {
+    if (!estaVigente(await guardada())) await recargar()
+  }, [guardada, recargar])
+
+  return { cargando, error, recargar, siViejo }
+}
+
+/** Todo de una sola lectura: así una venta recién subida no se resta dos veces ni deja de restarse. */
+function leerExistencias() {
+  return db.transaction('r', db.meta, db.ventas, async () => {
+    const [guardado, sincronizadas, ventas] = await Promise.all([
+      leerInventarioGuardado(),
+      leerExistenciasDeHoja(),
+      ventasSinSubir(),
+    ])
+    return { guardado, sincronizadas, ventas }
+  })
+}
+
+const SIN_VENTAS: Venta[] = []
+
+export function ProveedorCatalogoEditable({ children }: { children: ReactNode }) {
+  const datos = useLiveQuery(async () => (await leerCatalogoGuardado()) ?? null, []) ?? null
+  const leido = useLiveQuery(leerExistencias, [])
+  const catalogo = useLectura(refrescarCatalogo, leerCatalogoGuardado)
+  const existencias = useLectura(refrescarInventario, leerInventarioGuardado)
+
+  const recargar = catalogo.recargar
   useEffect(() => {
-    void recargar()
     const alVolverElInternet = () => void recargar()
     window.addEventListener('online', alVolverElInternet)
-    return () => {
-      vuelta.current++
-      window.removeEventListener('online', alVolverElInternet)
-    }
+    return () => window.removeEventListener('online', alVolverElInternet)
   }, [recargar])
 
-  const actualizarProductos = useCallback((productos: ProductoDeHoja[]) => {
-    setDatos((d) => (d ? { ...d, productos, leidoEn: Date.now() } : d))
-  }, [])
-
-  const recargarInventario = useCallback(async () => {
-    const esta = ++vueltaInventario.current
-    setCargandoInventario(true)
-    try {
-      const nuevo = await leerInventario()
-      if (esta !== vueltaInventario.current) return
-      setInventario(nuevo)
-      setErrorInventario(null)
-    } catch (e) {
-      if (esta !== vueltaInventario.current) return
-      setErrorInventario(
-        e instanceof ErrorDeHoja
-          ? { tipo: e.tipo, mensaje: e.message }
-          : { tipo: 'interno', mensaje: e instanceof Error ? e.message : 'No se pudo leer la hoja' },
-      )
-    } finally {
-      if (esta === vueltaInventario.current) setCargandoInventario(false)
-    }
-  }, [])
-
-  const actualizarInventario = useCallback((nuevo: RenglonDeInventario[]) => {
-    vueltaInventario.current++
-    setInventario(nuevo)
-    setErrorInventario(null)
-    setCargandoInventario(false)
-  }, [])
+  const inventario = useMemo(() => {
+    const guardado = leido?.guardado
+    if (!guardado) return null
+    const s = leido.sincronizadas
+    return s && (s.recibidoEn ?? 0) > guardado.pedidoEn
+      ? conCantidadesDe(guardado.inventario, s.existencias)
+      : guardado.inventario
+  }, [leido])
 
   return (
     <Contexto.Provider
       value={{
-        cargando,
-        error,
+        cargando: catalogo.cargando,
+        error: catalogo.error,
         datos,
-        recargar,
-        actualizarProductos,
+        recargar: catalogo.recargar,
+        refrescarSiViejo: catalogo.siViejo,
         inventario,
-        cargandoInventario,
-        errorInventario,
-        recargarInventario,
-        actualizarInventario,
+        inventarioLeidoEn: leido?.guardado?.pedidoEn ?? null,
+        ventasPendientes: leido?.ventas ?? SIN_VENTAS,
+        cargandoInventario: existencias.cargando,
+        errorInventario: existencias.error,
+        recargarInventario: existencias.recargar,
+        refrescarInventarioSiViejo: existencias.siViejo,
       }}
     >
       {children}

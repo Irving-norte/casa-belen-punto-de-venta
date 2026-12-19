@@ -1,4 +1,4 @@
-import type { Producto, Venta } from './tipos'
+import type { Existencias, Producto, Venta } from './tipos'
 import { consumoDeLinea, formatearCantidad } from './existencias'
 import type { RenglonDeInventario } from '../sincronizacion/protocolo'
 
@@ -30,6 +30,17 @@ export const TEXTO_DE_ESTADO: Record<EstadoDeExistencia, string> = {
 }
 
 const redondear = (n: number) => Math.round(n * 1000) / 1000
+
+/**
+ * Pone las cantidades de una sincronización más nueva que el inventario: esas
+ * ya traen las ventas que la tablet subió y dejó de restar.
+ */
+export function conCantidadesDe(inventario: RenglonDeInventario[], existencias: Existencias): RenglonDeInventario[] {
+  return inventario.map((r) => {
+    const e = existencias[r.clave]
+    return e ? { ...r, existencia: e.cantidad, unidad: e.unidad } : r
+  })
+}
 
 /** Aplica a cada renglón las ventas que la tablet aún no sube y calcula su estado. */
 export function renglonesMostrados(
