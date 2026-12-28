@@ -11,9 +11,10 @@ import type { DatosExistencias, ProductoAGuardar, ProductoDeHoja, RechazadoDeExi
 
 /**
  * Catálogo desde la pantalla Catálogo (protocolo 3): se lee y se guarda
- * directo en la hoja, solo con internet. Nada se guarda en la tablet para
- * mandar después: si no hay internet, no se edita. Lo que se lee sí se guarda
- * en la tablet, para pintar la pantalla sin esperar a la hoja.
+ * directo en la hoja, solo con internet. Los productos se guardan mientras se
+ * espera; las existencias pasan por una cola (enviarCola.ts) que se manda en
+ * segundo plano. Lo que se lee se guarda en la tablet, para pintar la pantalla
+ * sin esperar a la hoja.
  */
 
 async function conexion() {

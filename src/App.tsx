@@ -5,6 +5,7 @@ import CampanaApartados from './componentes/CampanaApartados'
 import BotonImpresora from './componentes/BotonImpresora'
 import IndicadorHoja from './componentes/IndicadorHoja'
 import { useCajaAbierta } from './lib/hooks/useCaja'
+import { useColaDeExistencias } from './lib/hooks/colaDeExistencias'
 import { formatearHora } from './lib/formato'
 import { ES_QA } from './lib/entorno'
 import Apertura from './pantallas/Apertura'
@@ -36,6 +37,7 @@ const NAV = [
 
 export default function App() {
   const caja = useCajaAbierta()
+  const sinGuardar = useColaDeExistencias().rechazadas.length
 
   return (
     <div className="flex h-full flex-col">
@@ -71,6 +73,13 @@ export default function App() {
                 }
               >
                 {texto}
+                {a === '/catalogo' && sinGuardar > 0 && (
+                  <span
+                    className="ml-1 inline-block h-2 w-2 rounded-full bg-peligro-600 align-top"
+                    aria-hidden="true"
+                    data-testid="aviso-sin-guardar"
+                  />
+                )}
               </NavLink>
             ))}
           </nav>
