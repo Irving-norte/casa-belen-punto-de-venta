@@ -45,6 +45,18 @@ Pruebas end-to-end (Playwright): [casa-belen-punto-de-venta-qa](https://github.c
   bloquea una venta. Las ceras se llevan en kilos y sus presentaciones (1 kg y
   ½ kg) descuentan del mismo costal; el pabilo en carrete se vende y se cuenta
   por metro. Lo que nunca se ha contado no muestra existencia.
+- **Catálogo desde la tablet**: crear y editar productos, y en Existencias
+  registrar entradas, conteos y mínimos (con «Contar ahora» para los renglones
+  sin contar). Para guardar hace falta internet.
+- **Catálogo sin esperas**: se pinta con la última lectura guardada en la
+  tablet («Actualizado hace X min») y solo vuelve a pedirla a la hoja al entrar
+  si tiene más de 3 minutos, al volver el internet o con **Actualizar**. Sin
+  internet se puede ver.
+- **Existencias en segundo plano**: al guardar, el panel se cierra, el renglón
+  dice «Guardando…» y el envío sigue aunque se salga de Catálogo o se reinicie
+  la app. Lo que la hoja rechaza queda arriba de la lista, con un punto rojo en
+  la pestaña Catálogo, para reintentar, volver a contar o descartar. Crear y
+  editar productos sí esperan la respuesta de la hoja.
 - **Bodega** (solo en la hoja, la tablet no la ve): pestañas Bodega, Traspasos
   y Equivalencias. Un traspaso resta de la bodega y suma en la tienda en un
   solo paso, con la equivalencia de cada pieza (30 ml, 3 g, 25 g…). Detalle en
@@ -168,11 +180,14 @@ src/
   data/catalogo.ts   ← Catálogo de arranque (precios en pesos, legibles).
   lib/
     dominio/         ← Reglas de negocio puras: precios, carrito, pagos,
-                       corte, ticket, existencias. Sin React ni base de datos.
+                       corte, ticket, existencias, cola de capturas. Sin React
+                       ni base de datos.
     db/              ← Base local (Dexie): cajas, ventas, gastos y lo que
-                       se recibe de la hoja (hoja.repo.ts).
+                       se recibe de la hoja (hoja.repo.ts) y la cola de
+                       existencias por mandar (cola.repo.ts).
     sincronizacion/  ← Formato de los mensajes con la hoja, llamada al
-                       script, validación y el ciclo de sincronización.
+                       script, validación, el ciclo de sincronización y el
+                       envío de la cola (enviarCola.ts).
     impresora/       ← Ticket impreso: letras PC850, comandos ESC/POS y
                        conexión Bluetooth (Web Serial y Web Bluetooth).
     hooks/           ← Conecta dominio y base con React (catálogo vigente,
@@ -180,7 +195,7 @@ src/
   componentes/       ← Teclado numérico, modal, indicador de la hoja, panel de
                        la impresora, estilos.
   pantallas/         ← Apertura, Vender, Cobrar, Ticket, Ventas, Gastos, Corte,
-                       Vincular, Sincronización.
+                       Catálogo, Vincular, Sincronización.
 ```
 
 ## Decisiones que vale la pena recordar
@@ -200,5 +215,11 @@ src/
 - **Existencias = hoja − lo vendido sin subir.** La hoja manda la foto y marca
   lo subido en la misma respuesta; la tablet aplica las dos cosas en una sola
   transacción, así nunca descuenta una venta dos veces.
+- **Cada captura de existencias tiene su propio ID** y se manda en orden desde
+  una cola en la tablet: reintentar nunca duplica.
+- **Un conteo viejo no se manda.** Antes de enviarlo suben las ventas; si el
+  artículo se vendió después de contarlo, o pasaron más de 5 minutos sin salir,
+  la app pide contar otra vez. Si la hoja sí lo recibió pero se perdió la
+  respuesta, puede avisar que no se guardó; volver a contar no daña nada.
 - **POST con `text/plain`** al Apps Script: evita la consulta previa de CORS,
   que Apps Script no contesta.
