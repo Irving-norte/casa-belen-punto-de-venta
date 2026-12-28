@@ -28,6 +28,8 @@ export const CLAVES_HOJA = {
   estado: 'hoja:estado',
   catalogoEditable: 'hoja:catalogo-editable',
   inventario: 'hoja:inventario',
+  /** Capturas de Existencias por mandar (ver cola.repo.ts). */
+  cola: 'hoja:cola-existencias',
 } as const
 
 /** Lo que es de una hoja en particular: se borra al desvincular o al cambiar de hoja. */
@@ -153,6 +155,13 @@ export async function guardarVinculacion(v: Vinculacion): Promise<void> {
     if (anterior && anterior.url !== v.url) {
       await db.meta.bulkDelete(DE_LA_HOJA)
     }
+    // Lo capturado para otra hoja no vale en esta (al desvincular se conserva, como las ventas).
+    await db.meta
+      .where('clave')
+      .equals(CLAVES_HOJA.cola)
+      .modify((r) => {
+        r.valor = (r.valor as { url: string }[]).filter((c) => c.url === v.url)
+      })
   })
 }
 

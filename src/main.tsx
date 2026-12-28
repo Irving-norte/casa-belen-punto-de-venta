@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
 import App from './App'
 import { ProveedorCatalogo } from './lib/hooks/catalogo'
+import { ProveedorColaDeExistencias } from './lib/hooks/colaDeExistencias'
 import { ProveedorSincronizacion } from './lib/hooks/sincronizacion'
 import { ProveedorVentaEnCurso } from './lib/hooks/ventaEnCurso'
 import './index.css'
@@ -15,9 +16,11 @@ createRoot(document.getElementById('root')!).render(
     <HashRouter>
       <ProveedorCatalogo>
         <ProveedorSincronizacion>
-          <ProveedorVentaEnCurso>
-            <App />
-          </ProveedorVentaEnCurso>
+          <ProveedorColaDeExistencias>
+            <ProveedorVentaEnCurso>
+              <App />
+            </ProveedorVentaEnCurso>
+          </ProveedorColaDeExistencias>
         </ProveedorSincronizacion>
       </ProveedorCatalogo>
     </HashRouter>

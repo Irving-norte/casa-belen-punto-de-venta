@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { atajo, campoTexto, mensajeAviso, mensajeError, mensajeExito, opcion, tarjeta } from '../../componentes/estilos'
+import { quitarDeLaCola, reintentarDeLaCola } from '../../lib/db/cola.repo'
+import { textoDeCambio, type Captura } from '../../lib/dominio/colaDeExistencias'
 import {
   TEXTO_DE_ESTADO,
   renglonesMostrados,
@@ -12,6 +14,7 @@ import {
 import { normalizarBusqueda } from '../../lib/formato'
 import { useCatalogo } from '../../lib/hooks/catalogo'
 import { useCatalogoEditable } from '../../lib/hooks/catalogoEditable'
+import { useColaDeExistencias } from '../../lib/hooks/colaDeExistencias'
 import AjustarExistencia from './AjustarExistencia'
 import { EncabezadoCatalogo } from './PestanasCatalogo'
 
@@ -35,12 +38,26 @@ export default function ListaExistencias() {
     refrescarInventarioSiViejo,
   } = useCatalogoEditable()
   const { porId } = useCatalogo()
+  const { enCola, rechazadas, espera, guardado } = useColaDeExistencias()
   const [busqueda, setBusqueda] = useState('')
   const [filtro, setFiltro] = useState<Filtro>('todo')
-  const [ajustando, setAjustando] = useState<string | null>(null)
+  const [ajustando, setAjustando] = useState<{ clave: string; contar?: boolean } | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   // «Contar ahora»: recorre, uno tras otro, los renglones que estaban sin contar al empezar.
   const [guia, setGuia] = useState<{ claves: string[]; i: number; contados: number } | null>(null)
+  // Solo las confirmaciones que lleguen estando aquí.
+  const vista = useRef(guardado?.n ?? 0)
+  useEffect(() => {
+    if (!guardado || guardado.n === vista.current) return
+    vista.current = guardado.n
+    setAviso(guardado.texto)
+  }, [guardado])
+  const enColaPorClave = useMemo(() => {
+    const porClave = new Map<string, Captura[]>()
+    for (const c of enCola) porClave.set(c.clave, [...(porClave.get(c.clave) ?? []), c])
+    return porClave
+  }, [enCola])
+  const deRenglon = (clave: string) => enColaPorClave.get(clave) ?? []
 
   useEffect(() => {
     void refrescarInventarioSiViejo()
@@ -55,6 +72,10 @@ export default function ListaExistencias() {
   )
   const porReabastecer = renglones?.filter((r) => r.estado === 'reabastecer' || r.estado === 'agotado').length ?? 0
   const sinContar = renglones?.filter((r) => r.estado === 'sin-contar').length ?? 0
+  // Los que ya se contaron y van en camino no se vuelven a pedir en «Contar ahora».
+  const porContar = (renglones ?? []).filter(
+    (r) => r.estado === 'sin-contar' && !deRenglon(r.clave).some((c) => c.cambio.tipo === 'conteo'),
+  )
   const visibles = useMemo(() => {
     const q = normalizarBusqueda(busqueda)
     return (renglones ?? []).filter(
@@ -65,18 +86,17 @@ export default function ListaExistencias() {
     )
   }, [renglones, busqueda, filtro])
   const renglonGuiado = guia ? (renglones?.find((r) => r.clave === guia.claves[guia.i]) ?? null) : null
-  const renglonAjustado = ajustando ? (renglones?.find((r) => r.clave === ajustando) ?? null) : null
+  const renglonAjustado = ajustando ? (renglones?.find((r) => r.clave === ajustando.clave) ?? null) : null
 
-  function avanzar(contado: boolean, resumen?: string) {
+  function avanzar(contado: boolean) {
     if (!guia) return
     const contados = guia.contados + (contado ? 1 : 0)
-    if (resumen) setAviso(resumen)
     if (guia.i + 1 >= guia.claves.length) {
       setGuia(null)
       setAviso(
         contados === 0
           ? 'No se contó nada.'
-          : `Listo: ${contados} ${contados === 1 ? 'conteo guardado' : 'conteos guardados'} en la hoja.`,
+          : `Listo: ${contados} ${contados === 1 ? 'conteo' : 'conteos'}.`,
       )
     } else {
       setGuia({ ...guia, i: guia.i + 1, contados })
@@ -113,6 +133,39 @@ export default function ListaExistencias() {
               No se pudo actualizar desde la hoja: {errorInventario.mensaje}
             </p>
           )}
+          {rechazadas.length > 0 && (
+            <div className={mensajeError} role="alert" data-testid="capturas-rechazadas">
+              <p className="font-semibold">No se guardó en la hoja:</p>
+              <ul className="max-h-40 overflow-y-auto">
+                {rechazadas.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-1" data-testid="captura-rechazada">
+                    <span className="min-w-0 flex-1">
+                      {c.titulo} · {textoDeCambio(c)}. {c.rechazo!.motivo}
+                    </span>
+                    {!c.rechazo!.recontar ? (
+                      <button type="button" className={`${atajo} min-h-11`} onClick={() => void reintentarDeLaCola(c.id)} data-testid="captura-reintentar">
+                        Reintentar
+                      </button>
+                    ) : (
+                      renglones.some((r) => r.clave === c.clave) && (
+                        <button type="button" className={`${atajo} min-h-11`} onClick={() => setAjustando({ clave: c.clave, contar: true })} data-testid="captura-recontar">
+                          Volver a contar
+                        </button>
+                      )
+                    )}
+                    <button type="button" className={`${atajo} min-h-11`} onClick={() => void quitarDeLaCola(new Set([c.id]))} data-testid="captura-descartar">
+                      Descartar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {espera && (
+            <p className={mensajeAviso} role="status" data-testid="capturas-en-espera">
+              {enCola.length === 1 ? '1 cambio sin mandar' : `${enCola.length} cambios sin mandar`}. {espera.replace(/\.?$/, '.')} Se reintenta solo.
+            </p>
+          )}
           {aviso && (
             <p className={mensajeExito} role="status" data-testid="existencias-guardado">
               {aviso}
@@ -146,17 +199,17 @@ export default function ListaExistencias() {
                 {texto}
               </button>
             ))}
-            {sinContar > 0 && (
+            {porContar.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
                   setAviso(null)
-                  setGuia({ claves: (renglones ?? []).filter((r) => r.estado === 'sin-contar').map((r) => r.clave), i: 0, contados: 0 })
+                  setGuia({ claves: porContar.map((r) => r.clave), i: 0, contados: 0 })
                 }}
                 className="min-h-11 rounded-full bg-terracota-600 px-4 py-2 text-sm font-semibold text-vela hover:bg-terracota-700 active:bg-terracota-800"
                 data-testid="contar-ahora"
               >
-                Contar ahora ({sinContar})
+                Contar ahora ({porContar.length})
               </button>
             )}
           </div>
@@ -168,7 +221,7 @@ export default function ListaExistencias() {
           ) : (
             <ul className={`${tarjeta} min-h-0 flex-1 divide-y divide-linea overflow-y-auto p-0`} data-testid="lista-existencias">
               {visibles.map((r) => (
-                <FilaDeExistencia key={r.clave} r={r} onAjustar={() => setAjustando(r.clave)} />
+                <FilaDeExistencia key={r.clave} r={r} enCola={deRenglon(r.clave)} onAjustar={() => setAjustando({ clave: r.clave })} />
               ))}
             </ul>
           )}
@@ -182,9 +235,10 @@ export default function ListaExistencias() {
           guiado={{ posicion: guia.i + 1, total: guia.claves.length, onSaltar: () => avanzar(false) }}
           onCerrar={() => {
             setGuia(null)
-            if (guia.contados > 0) setAviso(`Terminaste: ${guia.contados} ${guia.contados === 1 ? 'conteo guardado' : 'conteos guardados'} en la hoja.`)
+            if (guia.contados > 0) setAviso(`Terminaste: ${guia.contados} ${guia.contados === 1 ? 'conteo' : 'conteos'}.`)
           }}
-          onGuardado={(resumen) => avanzar(true, resumen)}
+          enCola={deRenglon(renglonGuiado.clave)}
+          onGuardado={() => avanzar(true)}
         />
       )}
 
@@ -192,9 +246,11 @@ export default function ListaExistencias() {
         <AjustarExistencia
           renglon={renglonAjustado}
           onCerrar={() => setAjustando(null)}
-          onGuardado={(resumen) => {
+          enCola={deRenglon(renglonAjustado.clave)}
+          contar={ajustando?.contar}
+          onGuardado={() => {
             setAjustando(null)
-            setAviso(resumen)
+            setAviso(null)
           }}
         />
       )}
@@ -202,14 +258,20 @@ export default function ListaExistencias() {
   )
 }
 
-function FilaDeExistencia({ r, onAjustar }: { r: RenglonMostrado; onAjustar: () => void }) {
+function FilaDeExistencia({ r, enCola, onAjustar }: { r: RenglonMostrado; enCola: Captura[]; onAjustar: () => void }) {
   return (
     <li className="flex min-h-16 items-center gap-3 px-4 py-2" data-testid="existencia-fila" data-estado={r.estado}>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium" data-testid="existencia-titulo">
           {tituloDeRenglon(r)}
         </span>
-        <span className="block truncate text-xs text-barro">{textoUltimoConteo(r.ultimoConteo)}</span>
+        {enCola.length > 0 ? (
+          <span className="block truncate text-xs font-semibold text-terracota-700" data-testid="existencia-guardando">
+            Guardando {enCola.map(textoDeCambio).join(', ')}…
+          </span>
+        ) : (
+          <span className="block truncate text-xs text-barro">{textoUltimoConteo(r.ultimoConteo)}</span>
+        )}
       </span>
       <span className="w-32 text-right text-sm tabular-nums" data-testid="existencia-cantidad">
         {r.disponible === null ? '—' : textoDeCantidad(r.disponible, r.unidad)}
